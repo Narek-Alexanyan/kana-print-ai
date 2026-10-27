@@ -16,23 +16,27 @@
 
 ## Open items outside milestones
 
-### T-G1 — Close gate G1: formal side-by-side print (founder)
+### T-G1 — Close gate G1: formal side-by-side print (founder) · [#5](https://github.com/Narek-Alexanyan/kana-print-ai/issues/5)
 - **Goal / value:** turns "printing passed" into the formal "Maintop-tested" label for the TIFF export.
 - **Scope:** print `dataset/maintop_test/A_white_only_10x6cm/v00_mirror.tif` next to the Photoshop original `Kenzo dem 10x6 3 hat.tif` (both 10×6 cm), transfer to a black garment, and have 2 people compare white coverage and position.
 - **Acceptance:** "no visible difference" from both raters, recorded in `docs/research/reference_tiff_kenzo.md` (G1 table); Maintop version and printer model recorded (QUESTIONS Q5).
 - **Dependencies:** none. **Owner:** founder; Claude records the result.
 
-### T-R01 — Create GitHub Issues and labels from this backlog
+### T-R01 — Create GitHub Issues and labels from this backlog · **Done 2026-10-27** (#5–#13)
 - **Goal:** one tracker for task status once the private repository exists.
 - **Scope:** labels `milestone:M4`… (and similar), `area:*`, `gate:*`, `needs-founder`; one Issue per open card; then link each Issue number here.
 - **Non-goals:** GitHub Projects boards (add only if the Issue list becomes hard to follow).
 - **Acceptance:** every open card has an Issue; this file links them.
 - **Dependencies:** R0 push (founder login + approval).
 
-### T-R02 — Proposal: make `--choke-px` required for `tiff make`
+### T-R02 — Require `--choke-px` for `tiff make` (approved by the founder 2026-10-27; issue #6) · [#6](https://github.com/Narek-Alexanyan/kana-print-ai/issues/6)
 - **Goal:** avoid silently printing with 1 px when the job needed 2 px.
-- **Scope:** **proposal only**. It changes CLI behaviour, so it needs founder approval. If approved, a missing `--choke-px` becomes an error listing 1 and 2 px.
-- **Acceptance:** founder decision recorded; if approved, a test proves that a missing value errors.
+- **Scope:**
+  - `tiff make` without `--choke-px` exits 2 with a message explaining Contract and 1/2 px; it does this before reading any file;
+  - `0` stays allowed as an explicit "no contraction";
+  - test commands are unchanged: `edgetest` defaults to 1 px; `matrix` detects the radius from the reference.
+- **Non-goals:** a per-printer default from a profile (revisit with printer profiles in M6).
+- **Acceptance:** tests prove that a missing value errors, that explicit 0/2 work, and that `edgetest` keeps 1 px.
 
 ---
 
@@ -46,7 +50,7 @@
 - A missing runtime or missing weights → status `skipped` with a reason, never a crash.
 - No non-commercial weights (never rembg's default BRIA RMBG-2.0).
 
-### T-401 — Role-typed adapter protocol
+### T-401 — Role-typed adapter protocol · [#7](https://github.com/Narek-Alexanyan/kana-print-ai/issues/7)
 - **Goal / value:** one way to plug in upscalers, background removers and vectorizers, so M4/M8 adapters do not each invent their own call shape.
 - **Scope:**
   - add a `role` field to `AdapterInfo` (`upscale | matte | vectorize`);
@@ -58,7 +62,7 @@
 - **Tests:** protocol conformance for each registered adapter; P2 determinism test; licence refusal per role.
 - **Dependencies:** none.
 
-### T-402 — BiRefNet background removal (matte) adapter
+### T-402 — BiRefNet background removal (matte) adapter · [#8](https://github.com/Narek-Alexanyan/kana-print-ai/issues/8)
 - **Goal / value:** customer JPGs and PNGs without transparency can get an alpha automatically. That alpha is the selection W1 is contracted from.
 - **Scope:**
   - BiRefNet General plus a soft-edge variant (Matting / HR-matting), weights from HF `ZhengPeng7/BiRefNet*` (MIT, verified 2026-10-26; re-check at implementation);
@@ -77,7 +81,7 @@
 - **Tests:** synthetic fixtures with known ground-truth alpha; memory test; skip test.
 - **Dependencies:** T-401.
 
-### T-403 — isnet-anime matte adapter
+### T-403 — isnet-anime matte adapter · [#9](https://github.com/Narek-Alexanyan/kana-print-ai/issues/9)
 - **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.
 - **Scope:** SkyTNT anime-segmentation `isnet-anime` (Apache-2.0), pinned ONNX weights; selected by the routing table for C4.
 - **Non-goals:** character-only extraction tuning; props/effects recovery.
@@ -85,7 +89,7 @@
 - **Tests:** shape/dtype/range contract; skip test; licence record test.
 - **Dependencies:** T-401 (T-402 provides the shared matte step).
 
-### T-404 — Transformer upscaler (HAT or DAT) for P3
+### T-404 — Transformer upscaler (HAT or DAT) for P3 · [#10](https://github.com/Narek-Alexanyan/kana-print-ai/issues/10)
 - **Goal / value:** the fidelity comparison for ADR-02 (does a transformer beat Real-ESRGAN on text and line art?).
 - **Scope:** one of HAT / DAT (Apache-2.0), real-world-degradation weights, via spandrel if supported; tiled CPU inference; pipeline `p3`.
 - **Non-goals:** GPU or serverless execution; choosing a winner (that is G2).
@@ -94,7 +98,7 @@
 - **Tests:** tiling seam test on a synthetic gradient; skip test; determinism.
 - **Dependencies:** T-401.
 
-### T-405 — VTracer vectorize pipeline (P4) for C1/C4
+### T-405 — VTracer vectorize pipeline (P4) for C1/C4 · [#11](https://github.com/Narek-Alexanyan/kana-print-ai/issues/11)
 - **Goal / value:** clean edges for flat logos where raster upscalers wobble.
 - **Scope:** VTracer (MIT) Python bindings; raster → SVG → render at target size with pyvips; pipeline `p4`, only for classes C1/C4 (others → `skipped: not applicable`).
 - **Non-goals:** Potrace (GPL, server-side decision later); SVG export to customers.
@@ -102,7 +106,7 @@
 - **Tests:** render-size test; not-applicable skip for C2/C3/C5.
 - **Dependencies:** T-401.
 
-### T-406 — Class routing table as data
+### T-406 — Class routing table as data · [#12](https://github.com/Narek-Alexanyan/kana-print-ai/issues/12)
 - **Goal / value:** which model runs for which input class becomes a reviewable, versioned table, not code branches.
 - **Scope:**
   - move `SR_MODEL_BY_CLASS` and the new matte/vectorize choices into a small YAML/pydantic table;
@@ -113,7 +117,7 @@
 - **Tests:** table validation; route recorded; schema test.
 - **Dependencies:** T-401 … T-405 (can start in parallel with T-402).
 
-### T-407 — Product path: `tiff make --matte <adapter>` for inputs without transparency
+### T-407 — Product path: `tiff make --matte <adapter>` for inputs without transparency · [#13](https://github.com/Narek-Alexanyan/kana-print-ai/issues/13)
 - **Goal / value:** a customer JPG → Maintop TIFF with W1 in one command (the daily KANA job).
 - **Scope:** an optional `--matte birefnet|isnet-anime` in `tiff make`. Without it, behaviour is unchanged (an input without alpha → W1 covers the whole rectangle, as today, with a warning).
 - **Non-goals:** automatic adapter choice; decontamination (M6).

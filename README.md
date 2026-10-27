@@ -100,6 +100,8 @@ committed structure signature in `tests/golden/` instead.
 
 # Full Python path: PNG -> print size -> CMYK (profile taken from a reference) + transparency + W1.
 # --choke-px = Photoshop Select > Modify > Contract (1 or 2 px at 300 DPI, per job; W1 only, soft edges kept).
+# It is REQUIRED for `make` (no silent default). Test commands keep their defaults: edgetest = 1 px; matrix
+# detects the radius from the reference.
 .venv/bin/kana-lab tiff make art.png --icc-from "dataset/reference/Kenzo hetev 33x35 3 hat.tif" \
     --width-mm 100 --choke-px 2 --out out.tif
 ```

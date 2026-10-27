@@ -12,6 +12,8 @@ from kana_engine.core.errors import KanaError
 from kana_engine.core.limits import Limits
 
 DEFAULT_MODELS = Path("models")
+# Test-file command keeps its pre-T-R02 behaviour; production `tiff make` has no default (issue #6).
+EDGETEST_DEFAULT_CHOKE_PX = 1
 
 
 def _cmd_run(a: argparse.Namespace) -> int:
@@ -156,7 +158,8 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
                 "edgetest needs --icc-from REFERENCE.tif --out FOLDER (the positional file is ignored)", file=sys.stderr
             )
             return 2
-        for p in edge_test(Path(a.out), icc_from_tiff(Path(a.icc_from)), choke_radius_px=a.choke_px):
+        choke = EDGETEST_DEFAULT_CHOKE_PX if a.choke_px is None else a.choke_px
+        for p in edge_test(Path(a.out), icc_from_tiff(Path(a.icc_from)), choke_radius_px=choke):
             print(p)
         return 0
     if a.action == "make":
@@ -164,6 +167,13 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
 
         if not a.icc_from or a.width_mm is None or not a.out:
             print("make needs --icc-from REFERENCE.tif --width-mm N --out FILE.tif", file=sys.stderr)
+            return 2
+        if a.choke_px is None:
+            print(
+                "error: make needs an explicit --choke-px for each job: the white (W1) contraction in px at "
+                f"{a.dpi:g} DPI, like Photoshop Select > Modify > Contract. KANA uses 1 or 2 (0 = no contraction).",
+                file=sys.stderr,
+            )
             return 2
         res = make_spot_tiff(
             Path(a.file),
@@ -251,7 +261,13 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--icc-from", help="make: TIFF whose embedded CMYK profile to use")
     t.add_argument("--width-mm", type=float, help="make: print width")
     t.add_argument("--dpi", type=float, default=300)
-    t.add_argument("--choke-px", type=int, default=1, help="make: white contraction radius in px")
+    t.add_argument(
+        "--choke-px",
+        type=int,
+        default=None,
+        help="white contraction (Photoshop Select > Modify > Contract) in px at the output DPI. "
+        "make: REQUIRED, chosen per job (usually 1 or 2; 0 = none). edgetest: default 1",
+    )
     t.add_argument("--spot-name", default="W1")
     t.set_defaults(fn=_cmd_tiff)
 
