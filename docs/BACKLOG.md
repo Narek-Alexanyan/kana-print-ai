@@ -29,10 +29,14 @@
 - **Acceptance:** every open card has an Issue; this file links them.
 - **Dependencies:** R0 push (founder login + approval).
 
-### T-R02 — Proposal: make `--choke-px` required for `tiff make`
+### T-R02 — Require `--choke-px` for `tiff make` (approved by the founder 2026-10-27; issue #6)
 - **Goal:** avoid silently printing with 1 px when the job needed 2 px.
-- **Scope:** **proposal only**. It changes CLI behaviour, so it needs founder approval. If approved, a missing `--choke-px` becomes an error listing 1 and 2 px.
-- **Acceptance:** founder decision recorded; if approved, a test proves that a missing value errors.
+- **Scope:**
+  - `tiff make` without `--choke-px` exits 2 with a message explaining Contract and 1/2 px; it does this before reading any file;
+  - `0` stays allowed as an explicit "no contraction";
+  - test commands are unchanged: `edgetest` defaults to 1 px; `matrix` detects the radius from the reference.
+- **Non-goals:** a per-printer default from a profile (revisit with printer profiles in M6).
+- **Acceptance:** tests prove that a missing value errors, that explicit 0/2 work, and that `edgetest` keeps 1 px.
 
 ---
 

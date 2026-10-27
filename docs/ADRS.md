@@ -39,7 +39,7 @@ Statuses:
 
 ### ADR-03 — Alpha, white-mask and choke policy
 - **Status:** Open (partly settled 2026-10-27)
-- **Settled so far:** KANA's current Photoshop rule is reproduced exactly. W1 = transparency contracted by a round element of **1 or 2 px at 300 DPI, chosen per job** (`--choke-px`), soft edges kept, white only. It is byte-identical to Photoshop's W1 in both references (`research/reference_tiff_kenzo.md`). The swatch card still decides presets for other content types.
+- **Settled so far:** KANA's current Photoshop rule is reproduced exactly. W1 = transparency contracted by a round element of **1 or 2 px at 300 DPI, chosen per job** (`--choke-px`, required for `tiff make` since 2026-10-27), soft edges kept, white only. It is byte-identical to Photoshop's W1 in both references (`research/reference_tiff_kenzo.md`). The swatch card still decides presets for other content types.
 - **Decision (structure):**
   - Artwork alpha, RGB and the W mask are separate arrays.
   - W is derived from alpha with a preset: `threshold` (crisp-graphic), `halftone/dither` (soft-artwork) or `alpha-as-is` (only for RIPs that handle soft white).
