@@ -7,7 +7,6 @@ or model fails this task only. A result file is always written unless the proces
 from __future__ import annotations
 
 import json
-import os
 import resource
 import sys
 import time
@@ -65,8 +64,14 @@ def _source_task(task: dict, limits) -> dict:
     thumb = Path(task["item_dir"]) / "source_thumb.png"
     io.thumbnail(src, thumb)
     return {
-        "source": {"sha256": info.sha256, "format": info.format, "width": info.width,
-                   "height": info.height, "has_alpha": info.has_alpha, "notes": notes},
+        "source": {
+            "sha256": info.sha256,
+            "format": info.format,
+            "width": info.width,
+            "height": info.height,
+            "has_alpha": info.has_alpha,
+            "notes": notes,
+        },
         "target": {"width_px": tw, "height_px": th},
         "border_clear": qa.border_clear(rgba) if info.has_alpha else False,
         "detail_center": list(qa.pick_detail_center(rgba)),
@@ -88,8 +93,16 @@ def _pipeline_task(task: dict, limits) -> dict:
     t0 = time.perf_counter()
     try:
         outcome = RUNNERS[task["pipeline_id"]](
-            src, out, tw, th, dpi, limits, item_class=task["item_class"],
-            models_dir=Path(task["models_dir"]), allow_non_commercial=task["allow_non_commercial"])
+            src,
+            out,
+            tw,
+            th,
+            dpi,
+            limits,
+            item_class=task["item_class"],
+            models_dir=Path(task["models_dir"]),
+            allow_non_commercial=task["allow_non_commercial"],
+        )
     except BaseException:
         out.unlink(missing_ok=True)  # never leave partial outputs
         raise
@@ -99,9 +112,14 @@ def _pipeline_task(task: dict, limits) -> dict:
 
     o_img = pyvips.Image.new_from_file(str(out), access="sequential")
     pix = io.rgba_numpy(o_img) if o_img.width * o_img.height <= 60_000_000 else None
-    output = {"path": str(out), "sha256": sha256_file(out),
-              "pixel_sha256": io.pixel_sha256(pix) if pix is not None else "",
-              "width": o_img.width, "height": o_img.height, "bytes": out.stat().st_size}
+    output = {
+        "path": str(out),
+        "sha256": sha256_file(out),
+        "pixel_sha256": io.pixel_sha256(pix) if pix is not None else "",
+        "width": o_img.width,
+        "height": o_img.height,
+        "bytes": out.stat().st_size,
+    }
     del pix
 
     try:
@@ -120,12 +138,18 @@ def _pipeline_task(task: dict, limits) -> dict:
     metrics["process_seconds"] = round(t_proc, 3)
     rel = lambda p: str(Path(out_dir.name) / p)  # noqa: E731  (relative to item dir)
     return {
-        "adapters": outcome.adapters, "params": outcome.params, "notes": outcome.notes,
+        "adapters": outcome.adapters,
+        "params": outcome.params,
+        "notes": outcome.notes,
         "output": output,
         "qa": {"status": qa.status_from(findings), "findings": findings, "calibrated": False},
         "metrics": metrics,
-        "assets": {"thumb": rel("thumb.png"), "detail": rel("detail.png"), "detail_src": rel("detail_src.png"),
-                   "output": rel("output.png")},
+        "assets": {
+            "thumb": rel("thumb.png"),
+            "detail": rel("detail.png"),
+            "detail_src": rel("detail_src.png"),
+            "output": rel("output.png"),
+        },
     }
 
 
@@ -138,9 +162,16 @@ def main(argv: list[str]) -> int:
     try:
         result = {"ok": True, "data": _handle(task)}
     except MemoryError as e:
-        result = {"ok": False, "error": {"code": "MEMORY_LIMIT", "stage": "", "details": {"detail": str(e)[:300]},
-                                         "message": f"exceeded {task['limits']['mem_limit_mb']} MB address-space cap"}}
-    except BaseException as e:  # noqa: BLE001  (worker must always report)
+        result = {
+            "ok": False,
+            "error": {
+                "code": "MEMORY_LIMIT",
+                "stage": "",
+                "details": {"detail": str(e)[:300]},
+                "message": f"exceeded {task['limits']['mem_limit_mb']} MB address-space cap",
+            },
+        }
+    except BaseException as e:
         from kana_engine.core.errors import KanaError
 
         if isinstance(e, KanaError):
@@ -148,14 +179,18 @@ def main(argv: list[str]) -> int:
         else:
             msg = " ".join(str(e).split())[:400]
             code = "MEMORY_LIMIT" if is_memory_message(msg) else "INTERNAL"
-            err = {"code": code, "message": msg or type(e).__name__, "stage": "",
-                   "details": {"traceback": traceback.format_exc()[-1500:]}}
+            err = {
+                "code": code,
+                "message": msg or type(e).__name__,
+                "stage": "",
+                "details": {"traceback": traceback.format_exc()[-1500:]},
+            }
         result = {"ok": False, "error": err}
     result["timing_s"] = round(time.perf_counter() - t0, 3)
     result["peak_rss_mb"] = _peak_rss_mb()
     tmp = result_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(result))
-    os.replace(tmp, result_path)
+    tmp.replace(result_path)
     return 0
 
 

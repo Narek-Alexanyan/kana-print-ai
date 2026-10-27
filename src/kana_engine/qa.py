@@ -16,7 +16,7 @@ import pyvips
 from kana_engine.core import imageops as io
 from kana_engine.core.colour import ciede2000, srgb_to_lab
 
-COMPARE_MAX_PIXELS = 8_000_000   # fidelity metrics run at source scale, capped for memory
+COMPARE_MAX_PIXELS = 8_000_000  # fidelity metrics run at source scale, capped for memory
 ALPHA_HEALTH_MAX_PIXELS = 50_000_000
 DELTAE_MAX_SAMPLES = 2_000_000
 
@@ -35,6 +35,7 @@ def _open_seq(path: Path) -> pyvips.Image:
 
 
 # ---------------------------------------------------------------- Level 1
+
 
 def l1_checks(out: Path, tw: int, th: int, dpi: float, src_has_alpha: bool, src_border_clear: bool) -> list[dict]:
     f: list[dict] = []
@@ -57,11 +58,20 @@ def l1_checks(out: Path, tw: int, th: int, dpi: float, src_has_alpha: bool, src_
     if img.hasalpha() and src_border_clear:
         # random access: four edge crops would be out-of-order reads on a sequential image
         a = pyvips.Image.new_from_file(str(out), fail_on="error")[img.bands - 1]
-        edges = [a.crop(0, 0, a.width, 1), a.crop(0, a.height - 1, a.width, 1),
-                 a.crop(0, 0, 1, a.height), a.crop(a.width - 1, 0, 1, a.height)]
+        edges = [
+            a.crop(0, 0, a.width, 1),
+            a.crop(0, a.height - 1, a.width, 1),
+            a.crop(0, 0, 1, a.height),
+            a.crop(a.width - 1, 0, 1, a.height),
+        ]
         if max(e.max() for e in edges) > 0:
-            f.append(finding("warning", "TOUCHES_EDGE",
-                             "visible pixels reach the image edge although the source edge was transparent"))
+            f.append(
+                finding(
+                    "warning",
+                    "TOUCHES_EDGE",
+                    "visible pixels reach the image edge although the source edge was transparent",
+                )
+            )
     return f
 
 
@@ -71,6 +81,7 @@ def border_clear(rgba: np.ndarray) -> bool:
 
 
 # ---------------------------------------------------------------- Level 2
+
 
 def compare_size(w: int, h: int) -> tuple[int, int]:
     if w * h <= COMPARE_MAX_PIXELS:
@@ -117,8 +128,8 @@ def edge_f1(gx: np.ndarray, gy: np.ndarray) -> float | None:
         return None
     k = np.ones((3, 3), np.uint8)
     dx, dy = cv2.dilate(ex.astype(np.uint8), k) > 0, cv2.dilate(ey.astype(np.uint8), k) > 0
-    precision = (ey & dx).sum() / max(1, ey.sum())
-    recall = (ex & dy).sum() / max(1, ex.sum())
+    precision = float((ey & dx).sum()) / max(1, int(ey.sum()))
+    recall = float((ex & dy).sum()) / max(1, int(ex.sum()))
     return float(0 if precision + recall == 0 else 2 * precision * recall / (precision + recall))
 
 
@@ -132,12 +143,15 @@ def delta_e(s: np.ndarray, o: np.ndarray) -> dict:
         step = math.ceil(n / DELTAE_MAX_SAMPLES)
         a, b = a[::step], b[::step]
     de = ciede2000(srgb_to_lab(a), srgb_to_lab(b))
-    return {"deltaE2000_median": float(np.median(de)), "deltaE2000_p95": float(np.percentile(de, 95)),
-            "deltaE2000_pixels": n}
+    return {
+        "deltaE2000_median": float(np.median(de)),
+        "deltaE2000_p95": float(np.percentile(de, 95)),
+        "deltaE2000_pixels": n,
+    }
 
 
 def _components(mask: np.ndarray, min_area: int) -> int:
-    n, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    _n, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
     return int((stats[1:, cv2.CC_STAT_AREA] >= min_area).sum())
 
 
@@ -175,7 +189,7 @@ def alpha_health(out: Path, dpi: float) -> dict:
     nvis = int(visible.sum())
     px_per_mm = dpi / io.MM_PER_INCH * scale
     min_area = max(1, round(0.5 * px_per_mm**2))
-    n, _, stats, _ = cv2.connectedComponentsWithStats((a >= 128).astype(np.uint8), connectivity=8)
+    _n, _, stats, _ = cv2.connectedComponentsWithStats((a >= 128).astype(np.uint8), connectivity=8)
     specks = int((stats[1:, cv2.CC_STAT_AREA] < min_area).sum())
     return {
         "fog_fraction": float(((a >= 1) & (a <= 25)).sum() / a.size),
@@ -186,6 +200,7 @@ def alpha_health(out: Path, dpi: float) -> dict:
 
 
 # ---------------------------------------------------------------- report helpers
+
 
 def pick_detail_center(rgba: np.ndarray) -> tuple[float, float]:
     """Centre (normalised) of the tile with the most edges: where fidelity problems show first."""
@@ -198,8 +213,9 @@ def pick_detail_center(rgba: np.ndarray) -> tuple[float, float]:
     return (x + 0.5) / w, (y + 0.5) / h
 
 
-def detail_crops(src: Path, out: Path, center: tuple[float, float], src_out: Path, out_out: Path,
-                 size: int = 384) -> None:
+def detail_crops(
+    src: Path, out: Path, center: tuple[float, float], src_out: Path, out_out: Path, size: int = 384
+) -> None:
     """Same region: output at 100 %, and the source pixels enlarged (nearest) to the same size."""
     from kana_engine.core.ingest import load_srgb
 
@@ -218,4 +234,5 @@ def detail_crops(src: Path, out: Path, center: tuple[float, float], src_out: Pat
     offx = min(round((ox * kx - sx0) / kx), max(0, up.width - cs))
     offy = min(round((oy * ky - sy0) / ky), max(0, up.height - cs))
     up.crop(offx, offy, min(cs, up.width - offx), min(cs, up.height - offy)).pngsave(
-        str(src_out), compression=6, keep="none")
+        str(src_out), compression=6, keep="none"
+    )

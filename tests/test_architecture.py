@@ -55,7 +55,9 @@ def test_engine_imports_without_lab_or_torch():
     import subprocess
     import sys
 
-    code = ("import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa; "
-            "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
-            "assert not bad, bad")
+    code = (
+        "import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa; "
+        "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
+        "assert not bad, bad"
+    )
     subprocess.run([sys.executable, "-c", code], check=True)

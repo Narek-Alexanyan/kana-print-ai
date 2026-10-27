@@ -9,11 +9,17 @@ from kana_engine.lab.pipelines import PIPELINES
 from kana_engine.lab.schema import ItemResult, PipelineResult, RunResult
 
 METRICS = [
-    ("ssim", "SSIM", 3), ("psnr_db", "PSNR dB", 1), ("edge_f1", "Edge F1", 3),
-    ("deltaE2000_median", "ΔE00 median", 2), ("deltaE2000_p95", "ΔE00 p95", 2),
-    ("alpha_iou", "Alpha soft IoU", 3), ("components_delta", "Components Δ", 0),
-    ("fog_fraction", "Fog fraction", 4), ("semi_transparent_fraction", "Semi-transparent share", 3),
-    ("specks_lt_0_5mm2", "Specks < 0.5 mm²", 0), ("process_seconds", "Process s", 1),
+    ("ssim", "SSIM", 3),
+    ("psnr_db", "PSNR dB", 1),
+    ("edge_f1", "Edge F1", 3),
+    ("deltaE2000_median", "ΔE00 median", 2),
+    ("deltaE2000_p95", "ΔE00 p95", 2),
+    ("alpha_iou", "Alpha soft IoU", 3),
+    ("components_delta", "Components Δ", 0),
+    ("fog_fraction", "Fog fraction", 4),
+    ("semi_transparent_fraction", "Semi-transparent share", 3),
+    ("specks_lt_0_5mm2", "Specks < 0.5 mm²", 0),
+    ("process_seconds", "Process s", 1),
 ]
 
 CSS = """
@@ -77,70 +83,104 @@ def _summary(run: RunResult) -> str:
     for it in run.items:
         cells = []
         if it.status == "error":
-            cells = [f'<td colspan="{len(run.pipelines)}" class="err">{escape(it.error.code)}: '
-                     f"{escape(it.error.message)}</td>"]
+            assert it.error is not None
+            cells = [
+                f'<td colspan="{len(run.pipelines)}" class="err">{escape(it.error.code)}: '
+                f"{escape(it.error.message)}</td>"
+            ]
         else:
             for p in it.pipelines:
                 t = f" · {p.timing_s:.1f}s" if p.timing_s else ""
                 cells.append(f"<td>{_badge(p)}<span class='muted'>{t}</span></td>")
-        rows.append(f"<tr><td><a href='#{escape(it.item_id)}'>{escape(it.item_id)}</a></td>"
-                    f"<td>{escape(it.item_class)}</td>{''.join(cells)}</tr>")
-    return (f"<div class='wrap'><table><thead><tr><th>Item</th><th>Class</th>{head}</tr></thead>"
-            f"<tbody>{''.join(rows)}</tbody></table></div>")
+        rows.append(
+            f"<tr><td><a href='#{escape(it.item_id)}'>{escape(it.item_id)}</a></td>"
+            f"<td>{escape(it.item_class)}</td>{''.join(cells)}</tr>"
+        )
+    return (
+        f"<div class='wrap'><table><thead><tr><th>Item</th><th>Class</th>{head}</tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
 
 
 def _pipeline_tile(p: PipelineResult) -> str:
     title = escape(PIPELINES[p.pipeline_id].title) if p.pipeline_id in PIPELINES else escape(p.pipeline_id)
     if p.status != "ok":
-        return (f"<div class='tile'><h3>{title}{_badge(p)}</h3><div class='body'>"
-                f"<div class='err'>{escape(p.error.code)}: {escape(p.error.message)}</div></div></div>")
-    rows = "".join(f"<tr><td>{lbl}</td><td>{_fmt(p.metrics.get(k), nd)}</td></tr>"
-                   for k, lbl, nd in METRICS if k in p.metrics)
+        assert p.error is not None
+        return (
+            f"<div class='tile'><h3>{title}{_badge(p)}</h3><div class='body'>"
+            f"<div class='err'>{escape(p.error.code)}: {escape(p.error.message)}</div></div></div>"
+        )
+    assert p.qa is not None and p.output is not None  # status ok => both set
+    rows = "".join(
+        f"<tr><td>{lbl}</td><td>{_fmt(p.metrics.get(k), nd)}</td></tr>" for k, lbl, nd in METRICS if k in p.metrics
+    )
     rows += f"<tr><td>Peak RAM MB</td><td>{_fmt(p.peak_rss_mb, 0)}</td></tr>"
-    findings = "".join(f"<li class='{'FAIL' if f.severity == 'critical' else 'REVIEW' if f.severity == 'warning' else ''}'>"
-                       f"{escape(f.code)}: {escape(f.message)}</li>" for f in p.qa.findings)
+    findings = "".join(
+        f"<li class='{'FAIL' if f.severity == 'critical' else 'REVIEW' if f.severity == 'warning' else ''}'>"
+        f"{escape(f.code)}: {escape(f.message)}</li>"
+        for f in p.qa.findings
+    )
     notes = "".join(f"<li>{escape(n)}</li>" for n in p.notes)
     adapters = ", ".join(f"<code>{escape(a.id)}</code> ({escape(a.licence)})" for a in p.adapters)
-    return (f"<div class='tile'><h3>{title}{_badge(p)}</h3>"
-            f"<a class='img' href='{escape(p.assets['output'])}'><img loading='lazy' src='{escape(p.assets['thumb'])}' alt=''></a>"
-            f"<div class='body'><div class='muted'>{p.output.width}×{p.output.height} px · "
-            f"{p.output.bytes / 1e6:.1f} MB</div>"
-            f"<table>{rows}</table>"
-            + (f"<ul>{findings}</ul>" if findings else "")
-            + f"<details><summary>Provenance</summary><div>{adapters}</div><ul>{notes}</ul>"
-            f"<div><code>{escape(p.output.sha256[:16])}…</code></div></details></div></div>")
+    return (
+        f"<div class='tile'><h3>{title}{_badge(p)}</h3>"
+        f"<a class='img' href='{escape(p.assets['output'])}'><img loading='lazy' src='{escape(p.assets['thumb'])}' alt=''></a>"
+        f"<div class='body'><div class='muted'>{p.output.width}×{p.output.height} px · "
+        f"{p.output.bytes / 1e6:.1f} MB</div>"
+        f"<table>{rows}</table>"
+        + (f"<ul>{findings}</ul>" if findings else "")
+        + f"<details><summary>Provenance</summary><div>{adapters}</div><ul>{notes}</ul>"
+        f"<div><code>{escape(p.output.sha256[:16])}…</code></div></details></div></div>"
+    )
 
 
 def _item(it: ItemResult) -> str:
-    head = (f"<div id='{escape(it.item_id)}'><h2>{escape(it.item_id)} <span class='muted'>· {escape(it.item_class)}</span></h2>"
-            f"<div class='muted'>{escape(it.source.path)} · ")
+    head = (
+        f"<div id='{escape(it.item_id)}'><h2>{escape(it.item_id)} <span class='muted'>· {escape(it.item_class)}</span></h2>"
+        f"<div class='muted'>{escape(it.source.path)} · "
+    )
     if it.status == "error":
-        return (f"<section class='item'>{head}</div></div>"
-                f"<p class='err'>{escape(it.error.code)}: {escape(it.error.message)}</p></section>")
+        assert it.error is not None
+        return (
+            f"<section class='item'>{head}</div></div>"
+            f"<p class='err'>{escape(it.error.code)}: {escape(it.error.message)}</p></section>"
+        )
     s, t = it.source, it.target
-    head += (f"{s.width}×{s.height} px {escape(s.format or '')}{' + alpha' if s.has_alpha else ''} → "
-             f"{t.width_mm:g} mm @ {t.dpi:g} DPI = {t.width_px}×{t.height_px} px "
-             f"({t.width_px / s.width:.2f}×) · garments: {escape(', '.join(it.garments))}</div>"
-             + (f"<div class='muted'>{escape(it.notes)}</div>" if it.notes else "") + "</div>")
-    src_tile = (f"<div class='tile'><h3>Source<span class='badge'>input</span></h3>"
-                f"<div class='img'><img loading='lazy' src='{escape(it.assets.get('source_thumb', ''))}' alt=''></div>"
-                f"<div class='body muted'>{'; '.join(escape(n) for n in s.notes) or 'sRGB'}</div></div>")
+    assert t is not None and t.width_px is not None and s.width  # set for items that did not error
+    head += (
+        f"{s.width}×{s.height} px {escape(s.format or '')}{' + alpha' if s.has_alpha else ''} → "
+        f"{t.width_mm:g} mm @ {t.dpi:g} DPI = {t.width_px}×{t.height_px} px "
+        f"({t.width_px / s.width:.2f}×) · garments: {escape(', '.join(it.garments))}</div>"
+        + (f"<div class='muted'>{escape(it.notes)}</div>" if it.notes else "")
+        + "</div>"
+    )
+    src_tile = (
+        f"<div class='tile'><h3>Source<span class='badge'>input</span></h3>"
+        f"<div class='img'><img loading='lazy' src='{escape(it.assets.get('source_thumb', ''))}' alt=''></div>"
+        f"<div class='body muted'>{'; '.join(escape(n) for n in s.notes) or 'sRGB'}</div></div>"
+    )
     tiles = src_tile + "".join(_pipeline_tile(p) for p in it.pipelines)
     oks = [p for p in it.pipelines if p.status == "ok"]
     crops = ""
     if oks:
-        figs = [f"<figure><div class='crop'><img loading='lazy' src='{escape(oks[0].assets['detail_src'])}' alt=''></div>"
-                f"<figcaption>Source pixels (nearest-neighbour)</figcaption></figure>"]
-        figs += [f"<figure><div class='crop'><img loading='lazy' src='{escape(p.assets['detail'])}' alt=''></div>"
-                 f"<figcaption>{escape(PIPELINES[p.pipeline_id].title)} at 100 %</figcaption></figure>" for p in oks]
+        figs = [
+            f"<figure><div class='crop'><img loading='lazy' src='{escape(oks[0].assets['detail_src'])}' alt=''></div>"
+            f"<figcaption>Source pixels (nearest-neighbour)</figcaption></figure>"
+        ]
+        figs += [
+            f"<figure><div class='crop'><img loading='lazy' src='{escape(p.assets['detail'])}' alt=''></div>"
+            f"<figcaption>{escape(PIPELINES[p.pipeline_id].title)} at 100 %</figcaption></figure>"
+            for p in oks
+        ]
         crops = f"<h3 style='font-size:13px;margin:16px 0 0'>Detail (densest edges)</h3><div class='crops'>{''.join(figs)}</div>"
     return f"<section class='item'>{head}<div class='grid'>{tiles}</div>{crops}</section>"
 
 
 def write_report(run: RunResult, path: Path) -> None:
-    bgs = "".join(f"<label><input type='radio' name='bg' value='{v}'{' checked' if v == 'checker' else ''}> {lbl}</label>"
-                  for v, lbl in [("checker", "Checker"), ("black", "Black garment"), ("white", "White garment"),
-                                 ("grey", "Grey")])
+    bgs = "".join(
+        f"<label><input type='radio' name='bg' value='{v}'{' checked' if v == 'checker' else ''}> {lbl}</label>"
+        for v, lbl in [("checker", "Checker"), ("black", "Black garment"), ("white", "White garment"), ("grey", "Grey")]
+    )
     env = " · ".join(f"{escape(k)} {escape(v)}" for k, v in run.environment.items())
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KANA lab run {escape(run.run_id)}</title>
@@ -152,7 +192,7 @@ def write_report(run: RunResult, path: Path) -> None:
 <strong>not calibrated</strong>: no metric threshold decides PASS/FAIL until print labels exist (ADR-08).</p>
 <div class="bar"><strong>Background:</strong> {bgs}</div>
 <h2 style="margin-top:16px">Summary</h2>{_summary(run)}
-{''.join(_item(it) for it in run.items)}
+{"".join(_item(it) for it in run.items)}
 <p class="muted" style="margin-top:32px">{env}</p>
 </main><script>{JS}</script></body></html>"""
     Path(path).write_text(html, encoding="utf-8")

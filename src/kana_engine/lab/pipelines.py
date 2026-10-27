@@ -33,11 +33,17 @@ class PipelineDef:
 PIPELINES: dict[str, PipelineDef] = {
     p.id: p
     for p in [
-        PipelineDef("p0", "P0 Lanczos baseline",
-                    "Original resampled to target size with Lanczos3 (premultiplied alpha). The quality floor."),
-        PipelineDef("p2", "P2 Real-ESRGAN (class-routed)",
-                    "Real-ESRGAN 4x (anime_6B for C1/C4, x4plus otherwise) on RGB, then Lanczos to exact target; "
-                    "alpha resampled with Lanczos; hidden RGB bled from nearest visible pixel first."),
+        PipelineDef(
+            "p0",
+            "P0 Lanczos baseline",
+            "Original resampled to target size with Lanczos3 (premultiplied alpha). The quality floor.",
+        ),
+        PipelineDef(
+            "p2",
+            "P2 Real-ESRGAN (class-routed)",
+            "Real-ESRGAN 4x (anime_6B for C1/C4, x4plus otherwise) on RGB, then Lanczos to exact target; "
+            "alpha resampled with Lanczos; hidden RGB bled from nearest visible pixel first.",
+        ),
     ]
 }
 
@@ -78,18 +84,31 @@ def run_p0(src: Path, out: Path, tw: int, th: int, dpi: float, limits: Limits, *
 
 
 def run_p2(
-    src: Path, out: Path, tw: int, th: int, dpi: float, limits: Limits, *,
-    item_class: str, models_dir: Path, allow_non_commercial: bool = False, **_,
+    src: Path,
+    out: Path,
+    tw: int,
+    th: int,
+    dpi: float,
+    limits: Limits,
+    *,
+    item_class: str,
+    models_dir: Path,
+    allow_non_commercial: bool = False,
+    **_,
 ) -> Outcome:
     model_id = SR_MODEL_BY_CLASS.get(item_class, DEFAULT_SR_MODEL)
     info = require_adapter(model_id, allow_non_commercial)
     if not sr_runtime_available():
-        raise KanaError(ErrorCode.ADAPTER_UNAVAILABLE,
-                        'torch/spandrel not installed (pip install -e ".[sr]")', "enhance")
+        raise KanaError(
+            ErrorCode.ADAPTER_UNAVAILABLE, 'torch/spandrel not installed (pip install -e ".[sr]")', "enhance"
+        )
+    if info.weights is None:
+        raise KanaError(ErrorCode.INTERNAL, f"{model_id} has no registered weights", "enhance")
     wpath = weights_path(models_dir, info.weights)
     if not wpath.is_file():
-        raise KanaError(ErrorCode.ADAPTER_UNAVAILABLE,
-                        f"weights missing: run `kana-lab models fetch {info.weights}`", "enhance")
+        raise KanaError(
+            ErrorCode.ADAPTER_UNAVAILABLE, f"weights missing: run `kana-lab models fetch {info.weights}`", "enhance"
+        )
     _check_output_pixels(tw, th, limits, "target")
 
     img, notes = load_srgb(src)
@@ -103,9 +122,11 @@ def run_p2(
 
     src_px = img.width * img.height
     if src_px > limits.max_sr_input_pixels:
-        raise KanaError(ErrorCode.INPUT_TOO_MANY_PIXELS,
-                        f"{src_px / 1e6:.1f} MP source exceeds SR input limit "
-                        f"{limits.max_sr_input_pixels / 1e6:.0f} MP", "enhance")
+        raise KanaError(
+            ErrorCode.INPUT_TOO_MANY_PIXELS,
+            f"{src_px / 1e6:.1f} MP source exceeds SR input limit {limits.max_sr_input_pixels / 1e6:.0f} MP",
+            "enhance",
+        )
     _check_output_pixels(img.width * 4, img.height * 4, limits, "4x intermediate")
 
     o.adapters.append(info.to_dict(_sr_version(info.weights)))

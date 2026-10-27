@@ -10,13 +10,35 @@ import struct
 from dataclasses import dataclass
 
 RESOURCE_NAMES = {
-    1005: "ResolutionInfo", 1006: "AlphaNames (Pascal)", 1007: "DisplayInfo (obsolete)", 1011: "PrintFlags",
-    1013: "ColorHalftoningInfo", 1016: "ColorTransferFunctions", 1024: "LayerStateInfo", 1026: "LayerGroupInfo",
-    1032: "GridAndGuides", 1036: "Thumbnail", 1037: "GlobalAngle", 1043: "SpotHalftone", 1044: "DocumentIDSeed",
-    1045: "AlphaNames (Unicode)", 1049: "GlobalAltitude", 1050: "Slices", 1053: "AlphaIdentifiers",
-    1054: "URLList", 1057: "VersionInfo", 1061: "CaptionDigest", 1062: "PrintScale", 1064: "PixelAspectRatio",
-    1067: "AlternateSpotColors", 1069: "LayerSelectionIDs", 1072: "LayerGroupsEnabled",
-    1077: "DisplayInfo", 1082: "PrintInfo", 1083: "PrintStyle", 10000: "PrintFlagsInfo",
+    1005: "ResolutionInfo",
+    1006: "AlphaNames (Pascal)",
+    1007: "DisplayInfo (obsolete)",
+    1011: "PrintFlags",
+    1013: "ColorHalftoningInfo",
+    1016: "ColorTransferFunctions",
+    1024: "LayerStateInfo",
+    1026: "LayerGroupInfo",
+    1032: "GridAndGuides",
+    1036: "Thumbnail",
+    1037: "GlobalAngle",
+    1043: "SpotHalftone",
+    1044: "DocumentIDSeed",
+    1045: "AlphaNames (Unicode)",
+    1049: "GlobalAltitude",
+    1050: "Slices",
+    1053: "AlphaIdentifiers",
+    1054: "URLList",
+    1057: "VersionInfo",
+    1061: "CaptionDigest",
+    1062: "PrintScale",
+    1064: "PixelAspectRatio",
+    1067: "AlternateSpotColors",
+    1069: "LayerSelectionIDs",
+    1072: "LayerGroupsEnabled",
+    1077: "DisplayInfo",
+    1082: "PrintInfo",
+    1083: "PrintStyle",
+    10000: "PrintFlagsInfo",
 }
 
 KIND_NAMES = {0: "alpha (selected areas)", 1: "alpha (masked areas)", 2: "spot"}
@@ -34,14 +56,14 @@ def parse(blob: bytes) -> list[Resource]:
     out: list[Resource] = []
     i = 0
     while i + 12 <= len(blob):
-        if blob[i:i + 4] != b"8BIM":
-            raise ValueError(f"bad resource signature at offset {i}: {blob[i:i + 4]!r}")
-        rid = struct.unpack(">H", blob[i + 4:i + 6])[0]
+        if blob[i : i + 4] != b"8BIM":
+            raise ValueError(f"bad resource signature at offset {i}: {blob[i : i + 4]!r}")
+        rid = struct.unpack(">H", blob[i + 4 : i + 6])[0]
         nlen = blob[i + 6]
-        name = blob[i + 7:i + 7 + nlen].decode("latin-1")
+        name = blob[i + 7 : i + 7 + nlen].decode("latin-1")
         j = i + 6 + 1 + nlen + ((1 + nlen) % 2)
-        size = struct.unpack(">I", blob[j:j + 4])[0]
-        out.append(Resource(rid, bytes(blob[j + 4:j + 4 + size]), name))
+        size = struct.unpack(">I", blob[j : j + 4])[0]
+        out.append(Resource(rid, bytes(blob[j + 4 : j + 4 + size]), name))
         i = j + 4 + size + (size % 2)
     return out
 
@@ -60,6 +82,7 @@ def build(resources: list[Resource]) -> bytes:
 
 # ---------------------------------------------------------------- individual resources
 
+
 def encode_pascal_names(names: list[str], codepage: str = "cp1251") -> bytes:
     out = b""
     for n in names:
@@ -72,7 +95,7 @@ def decode_pascal_names(data: bytes, codepage: str = "cp1251") -> list[str]:
     out, i = [], 0
     while i < len(data):
         n = data[i]
-        out.append(data[i + 1:i + 1 + n].decode(codepage, errors="replace"))
+        out.append(data[i + 1 : i + 1 + n].decode(codepage, errors="replace"))
         i += 1 + n
     return out
 
@@ -88,8 +111,8 @@ def encode_unicode_names(names: list[str]) -> bytes:
 def decode_unicode_names(data: bytes) -> list[str]:
     out, i = [], 0
     while i + 4 <= len(data):
-        n = struct.unpack(">I", data[i:i + 4])[0]
-        out.append(data[i + 4:i + 4 + 2 * n].decode("utf-16-be").rstrip("\x00"))
+        n = struct.unpack(">I", data[i : i + 4])[0]
+        out.append(data[i + 4 : i + 4 + 2 * n].decode("utf-16-be").rstrip("\x00"))
         i += 4 + 2 * n
     return out
 
@@ -99,7 +122,7 @@ class DisplayInfo:
     color_space: int = 0
     color: tuple[int, int, int, int] = (65535, 0, 0, 0)
     opacity: int = 100  # 0..100 ("solidity" for spot channels)
-    kind: int = 2       # 0 alpha selected, 1 alpha masked, 2 spot
+    kind: int = 2  # 0 alpha selected, 1 alpha masked, 2 spot
 
 
 def encode_display_info(records: list[DisplayInfo]) -> bytes:
@@ -115,7 +138,7 @@ def decode_display_info(data: bytes) -> list[DisplayInfo]:
         raise ValueError(f"unsupported DisplayInfo version {version}")
     out = []
     for i in range(4, len(data) - 12, 13):
-        cs, c0, c1, c2, c3, op, kind = struct.unpack(">H4HHB", data[i:i + 13])
+        cs, c0, c1, c2, c3, op, kind = struct.unpack(">H4HHB", data[i : i + 13])
         out.append(DisplayInfo(cs, (c0, c1, c2, c3), op, kind))
     return out
 
@@ -125,13 +148,13 @@ def encode_alpha_ids(ids: list[int]) -> bytes:
 
 
 def decode_alpha_ids(data: bytes) -> list[int]:
-    return [struct.unpack(">I", data[i:i + 4])[0] for i in range(0, len(data) - 3, 4)]
+    return [struct.unpack(">I", data[i : i + 4])[0] for i in range(0, len(data) - 3, 4)]
 
 
 @dataclass
 class AltSpotColor:
     channel_id: int
-    color_space: int = 7                               # Lab
+    color_space: int = 7  # Lab
     color: tuple[int, int, int, int] = (6260, 9037, 7816, 0)  # as in KANA's references (a red)
 
 
@@ -146,7 +169,7 @@ def decode_alt_spot_colors(data: bytes) -> list[AltSpotColor]:
     _, n = struct.unpack(">HH", data[:4])
     out = []
     for k in range(n):
-        cid, cs, *col = struct.unpack(">IH4H", data[4 + 14 * k:18 + 14 * k])
+        cid, cs, *col = struct.unpack(">IH4H", data[4 + 14 * k : 18 + 14 * k])
         out.append(AltSpotColor(cid, cs, tuple(col)))
     return out
 
@@ -158,7 +181,7 @@ def encode_resolution_info(dpi: float) -> bytes:
 
 
 def decode_resolution_info(data: bytes) -> dict:
-    h, hu, wu, v, vu, hgu = struct.unpack(">IHHIHH", data[:16])
+    h, hu, wu, v, _vu, _hgu = struct.unpack(">IHHIHH", data[:16])
     return {"h_dpi": h / 65536, "v_dpi": v / 65536, "h_unit": hu, "width_unit": wu}
 
 
@@ -176,8 +199,14 @@ def decode_known(r: Resource) -> object | None:
             case 1067:
                 return [vars(a) for a in decode_alt_spot_colors(r.data)]
             case 1077:
-                return [{**vars(d), "kind_name": KIND_NAMES.get(d.kind, "?"),
-                         "color_space_name": COLOR_SPACES.get(d.color_space, "?")} for d in decode_display_info(r.data)]
+                return [
+                    {
+                        **vars(d),
+                        "kind_name": KIND_NAMES.get(d.kind, "?"),
+                        "color_space_name": COLOR_SPACES.get(d.color_space, "?"),
+                    }
+                    for d in decode_display_info(r.data)
+                ]
     except (ValueError, struct.error, UnicodeDecodeError) as e:
         return {"decode_error": str(e)}
     return None

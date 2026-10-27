@@ -79,9 +79,9 @@ def test_l1_warns_when_art_touches_edge(tmp_path):
 
 def test_alpha_health_detects_fog_and_specks(tmp_path):
     a = np.zeros((300, 300, 4), np.uint8)
-    a[:, :, 3] = 10                     # near-invisible fog everywhere
-    a[100:200, 100:200, 3] = 255        # main shape
-    a[20:23, 20:23, 3] = 255            # 9 px speck: < 0.5 mm² at 300 DPI (~70 px)
+    a[:, :, 3] = 10  # near-invisible fog everywhere
+    a[100:200, 100:200, 3] = 255  # main shape
+    a[20:23, 20:23, 3] = 255  # 9 px speck: < 0.5 mm² at 300 DPI (~70 px)
     out = write_png(tmp_path / "f.png", a, dpi=300)
     h = qa.alpha_health(out, 300)
     assert h["fog_fraction"] > 0.8

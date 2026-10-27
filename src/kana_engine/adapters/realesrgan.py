@@ -28,9 +28,7 @@ def runtime_versions() -> dict[str, str]:
     return out
 
 
-def upscale4x(
-    rgb: np.ndarray, weights: Path, threads: int = 4, tile: int = 192, overlap: int = 16
-) -> np.ndarray:
+def upscale4x(rgb: np.ndarray, weights: Path, threads: int = 4, tile: int = 192, overlap: int = 16) -> np.ndarray:
     """rgb: HxWx3 uint8 -> (4H)x(4W)x3 uint8."""
     import spandrel
     import torch

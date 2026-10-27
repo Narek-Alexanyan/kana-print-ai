@@ -55,15 +55,33 @@ MODEL_WEIGHTS: dict[str, Weights] = {
 ADAPTERS: dict[str, AdapterInfo] = {
     a.id: a
     for a in [
-        AdapterInfo("lanczos3", "LGPL-2.1-or-later (libvips)", True, "local-cpu",
-                    "https://github.com/libvips/libvips", "2026-10-26"),
+        AdapterInfo(
+            "lanczos3",
+            "LGPL-2.1-or-later (libvips)",
+            True,
+            "local-cpu",
+            "https://github.com/libvips/libvips",
+            "2026-10-26",
+        ),
         AdapterInfo("keep-alpha", "own code", True, "local-cpu", "", "2026-10-26"),
-        AdapterInfo("realesrgan-x4plus", "BSD-3-Clause", True, "local-cpu",
-                    "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE", "2026-10-26",
-                    weights="realesrgan-x4plus"),
-        AdapterInfo("realesrgan-x4plus-anime-6b", "BSD-3-Clause", True, "local-cpu",
-                    "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE", "2026-10-26",
-                    weights="realesrgan-x4plus-anime-6b"),
+        AdapterInfo(
+            "realesrgan-x4plus",
+            "BSD-3-Clause",
+            True,
+            "local-cpu",
+            "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE",
+            "2026-10-26",
+            weights="realesrgan-x4plus",
+        ),
+        AdapterInfo(
+            "realesrgan-x4plus-anime-6b",
+            "BSD-3-Clause",
+            True,
+            "local-cpu",
+            "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE",
+            "2026-10-26",
+            weights="realesrgan-x4plus-anime-6b",
+        ),
     ]
 }
 
@@ -75,7 +93,8 @@ def require_adapter(adapter_id: str, allow_non_commercial: bool = False) -> Adap
     if not info.commercial_ok and not allow_non_commercial:
         raise KanaError(
             ErrorCode.ADAPTER_REFUSED_LICENCE,
-            f"{adapter_id} is licensed '{info.licence}' (non-commercial); pass --allow-non-commercial for research runs",
+            f"{adapter_id} is licensed '{info.licence}' (non-commercial); "
+            "pass --allow-non-commercial for research runs",
             "adapter",
         )
     return info

@@ -41,7 +41,7 @@ def art_png(tmp_path_factory):
     rgba = np.zeros((H, W, 4), np.uint8)
     rgba[..., :3] = (30, 160, 220)
     rgba[yy > xx, :3] = (220, 40, 30)
-    rgba[170:185, 20:220, :3] = 5          # near-black: white must stay underneath (no knockout)
+    rgba[170:185, 20:220, :3] = 5  # near-black: white must stay underneath (no knockout)
     rgba[..., 3] = alpha
     return _png(tmp_path_factory.mktemp("choke") / "art.png", rgba)
 
@@ -50,7 +50,7 @@ def _make(tmp_path, src, icc, r):
     out = tmp_path / f"r{r}.tif"
     res = make_spot_tiff(src, out, width_mm=W * 25.4 / DPI, icc=icc, choke_radius_px=r, dpi=DPI)
     arr = tifffile.imread(out)
-    return res, out, arr[..., :4], arr[..., 4], 255 - arr[..., 5]   # W1 stored inverted (0 = full ink)
+    return res, out, arr[..., :4], arr[..., 4], 255 - arr[..., 5]  # W1 stored inverted (0 = full ink)
 
 
 @pytest.mark.parametrize("r", [1, 2])
@@ -63,7 +63,7 @@ def test_w1_is_photoshop_contract_of_the_artwork_selection(tmp_path, art_png, cm
     selected = np.pad((alpha == 255).astype(np.uint8), 1)
     dist = cv2.distanceTransform(selected, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)[1:-1, 1:-1]
     hard_zone = np.zeros_like(alpha, bool)
-    hard_zone[:, :125] = True                      # hard-edged disc only (soft edges checked separately)
+    hard_zone[:, :125] = True  # hard-edged disc only (soft edges checked separately)
     assert np.array_equal((w1 == 255)[hard_zone], (dist > r)[hard_zone])
     # The inspector reads the setting back from the file.
     spot = inspect(out)["pixels"]["spots"][0]
@@ -76,11 +76,13 @@ def test_contraction_inset_is_r_px_at_every_angle(tmp_path, art_png, cmyk_icc):
         _, _, _, alpha, w1 = _make(tmp_path, art_png, cmyk_icc, r)
         for deg in range(0, 360, 15):
             t = np.deg2rad(deg)
-            def reach(ch):
+
+            def reach(ch, t=t):
                 d = 0.0
-                while ch[int(round(100 + (d + 0.5) * np.sin(t))), int(round(70 + (d + 0.5) * np.cos(t)))] == 255:
+                while ch[round(100 + (d + 0.5) * np.sin(t)), round(70 + (d + 0.5) * np.cos(t))] == 255:
                     d += 0.5
                 return d
+
             inset = reach(alpha) - reach(w1)
             assert r - 1 <= inset <= r + 1, (r, deg, inset)
 
@@ -89,9 +91,9 @@ def test_choke_changes_only_the_white(tmp_path, art_png, cmyk_icc):
     """Artwork (CMYK) and transparency are byte-identical for every setting; only W1 changes."""
     runs = {r: _make(tmp_path, art_png, cmyk_icc, r) for r in (0, 1, 2)}
     for r in (1, 2):
-        assert np.array_equal(runs[r][2], runs[0][2])   # CMYK
-        assert np.array_equal(runs[r][3], runs[0][3])   # transparency
-    assert np.array_equal(runs[0][4], runs[0][3])       # 0 px = W1 equals the selection itself
+        assert np.array_equal(runs[r][2], runs[0][2])  # CMYK
+        assert np.array_equal(runs[r][3], runs[0][3])  # transparency
+    assert np.array_equal(runs[0][4], runs[0][3])  # 0 px = W1 equals the selection itself
     w0, w1, w2 = runs[0][4], runs[1][4], runs[2][4]
     assert (w1 <= w0).all() and (w2 <= w1).all() and w2.sum() < w1.sum() < w0.sum()
 
@@ -99,12 +101,12 @@ def test_choke_changes_only_the_white(tmp_path, art_png, cmyk_icc):
 def test_soft_edges_preserved_and_white_never_outside_art(tmp_path, art_png, cmyk_icc):
     for r in (1, 2):
         _, _, cmyk, alpha, w1 = _make(tmp_path, art_png, cmyk_icc, r)
-        assert (w1 <= alpha).all()                                   # no white outside the artwork
+        assert (w1 <= alpha).all()  # no white outside the artwork
         soft_zone = w1[:, 125:]
-        assert ((soft_zone > 0) & (soft_zone < 255)).sum() > 100     # anti-aliased edge kept, not thresholded
+        assert ((soft_zone > 0) & (soft_zone < 255)).sum() > 100  # anti-aliased edge kept, not thresholded
         assert len(np.unique(soft_zone)) > 20
         bar = (slice(170 + r, 185 - r), slice(20 + r, 220 - r))
-        assert (w1[bar] == 255).all() and (cmyk[bar][..., 3] > 200).all()   # black art keeps full white under it
+        assert (w1[bar] == 255).all() and (cmyk[bar][..., 3] > 200).all()  # black art keeps full white under it
 
 
 def test_negative_choke_rejected(tmp_path, art_png, cmyk_icc):

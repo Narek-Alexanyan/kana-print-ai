@@ -27,10 +27,10 @@ def _paste_text(rgba: np.ndarray, mask: np.ndarray, x: int, y: int, colour: tupl
     h, w = mask.shape
     h, w = min(h, rgba.shape[0] - y), min(w, rgba.shape[1] - x)
     m = mask[:h, :w].astype(np.float32)[:, :, None] / 255.0
-    region = rgba[y:y + h, x:x + w].astype(np.float32)
+    region = rgba[y : y + h, x : x + w].astype(np.float32)
     region[:, :, :3] = region[:, :, :3] * (1 - m) + np.asarray(colour, np.float32) * m
     region[:, :, 3:] = np.maximum(region[:, :, 3:], m * 255)
-    rgba[y:y + h, x:x + w] = region.round().astype(np.uint8)
+    rgba[y : y + h, x : x + w] = region.round().astype(np.uint8)
 
 
 def _downscale(rgba: np.ndarray, factor: int) -> pyvips.Image:
@@ -53,9 +53,9 @@ def _logo(out: Path, gt: Path) -> None:
 def _black_bg(out: Path, gt: Path) -> None:
     a = np.zeros((1200, 1200, 3), np.uint8)
     cv2.circle(a, (600, 600), 420, (200, 20, 40), -1, cv2.LINE_AA)
-    cv2.circle(a, (600, 600), 420, (35, 35, 35), 24, cv2.LINE_AA)          # intentional near-black ring
+    cv2.circle(a, (600, 600), 420, (35, 35, 35), 24, cv2.LINE_AA)  # intentional near-black ring
     cv2.rectangle(a, (380, 420), (820, 780), (245, 245, 245), -1, cv2.LINE_AA)
-    for x in range(420, 800, 40):                                           # intentional black stripes
+    for x in range(420, 800, 40):  # intentional black stripes
         cv2.line(a, (x, 440), (x + 20, 760), (0, 0, 0), 6, cv2.LINE_AA)
     rgba = np.dstack([a, np.full(a.shape[:2], 255, np.uint8)])
     io.save_png(io.from_numpy(a), gt, 300)
@@ -65,9 +65,13 @@ def _black_bg(out: Path, gt: Path) -> None:
 def _text_chart(out: Path, gt: Path) -> None:
     a = np.zeros((1600, 3200, 4), np.uint8)
     a[:, :, :3] = 255  # hidden colour white; alpha 0
-    lines = [("Երևան — Հայաստան 2026", 120, True), ("Москва — Типография «Кана»", 96, False),
-             ("KANA Print AI — The Quick Brown Fox", 88, False), ("Փոքր տեքստ · мелкий текст · small text 8pt", 48, False),
-             ("ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՒՓՔՕՖ", 56, False)]
+    lines = [
+        ("Երևան — Հայաստան 2026", 120, True),
+        ("Москва — Типография «Кана»", 96, False),
+        ("KANA Print AI — The Quick Brown Fox", 88, False),
+        ("Փոքր տեքստ · мелкий текст · small text 8pt", 48, False),
+        ("ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՒՓՔՕՖ", 56, False),
+    ]
     y = 60
     for text, size, bold in lines:
         m = _text_mask(text, size, bold)
@@ -82,13 +86,13 @@ def _line_grid(out: Path, gt: Path) -> None:
     n = 512
     a = np.zeros((n, n, 4), np.uint8)
     for i in range(16, n, 32):
-        a[i, 16:n - 16] = (0, 0, 0, 255)
-        a[16:n - 16, i] = (0, 0, 0, 255)
+        a[i, 16 : n - 16] = (0, 0, 0, 255)
+        a[16 : n - 16, i] = (0, 0, 0, 255)
     cv2.line(a, (20, n - 20), (n - 20, 20), (200, 0, 120, 255), 1, cv2.LINE_AA)
     cv2.line(a, (20, 20), (n - 20, n - 120), (0, 120, 200, 255), 2, cv2.LINE_AA)
     x = np.linspace(0, 1, n - 64, dtype=np.float32)
     bar = np.stack([30 + 220 * x, 60 + 160 * x, 230 - 200 * x, np.full_like(x, 255)], axis=1)
-    a[n - 60:n - 30, 32:n - 32] = bar.round().astype(np.uint8)[None, :, :]
+    a[n - 60 : n - 30, 32 : n - 32] = bar.round().astype(np.uint8)[None, :, :]
     io.save_png(io.from_numpy(a), gt, 300)
     io.save_png(io.from_numpy(a), out, 72)  # already "low-res": the challenge is 1 px lines
 
@@ -119,8 +123,22 @@ FIXTURES = [
     # id, class, filename, maker, print_width_mm, notes
     ("fx-c1-logo-jpeg", "C1", "c1_logo.jpg", _logo, 120, "Must not change: 'KANA', 'Կանա Պրինտ', circle geometry"),
     ("fx-c2-black-bg", "C2", "c2_black_bg.png", _black_bg, 200, "Near-black ring and black stripes are intentional"),
-    ("fx-c3-text-chart", "C3", "c3_text_chart.png", _text_chart, 250, "Armenian/Cyrillic/Latin text must stay identical"),
-    ("fx-c4-line-grid", "C4", "c4_line_grid.png", _line_grid, 150, "1 px lines must stay continuous; gradient without banding"),
+    (
+        "fx-c3-text-chart",
+        "C3",
+        "c3_text_chart.png",
+        _text_chart,
+        250,
+        "Armenian/Cyrillic/Latin text must stay identical",
+    ),
+    (
+        "fx-c4-line-grid",
+        "C4",
+        "c4_line_grid.png",
+        _line_grid,
+        150,
+        "1 px lines must stay continuous; gradient without banding",
+    ),
     ("fx-c5-glow", "C5", "c5_glow.png", _glow, 200, "Soft glow alpha: halo/fog risk on dark garments"),
 ]
 
@@ -131,9 +149,22 @@ def make_fixtures(out_dir: Path) -> Path:
     items = []
     for fid, cls, fname, maker, width_mm, notes in FIXTURES:
         maker(out_dir / fname, out_dir / "ground_truth" / (Path(fname).stem + "_gt.png"))
-        items.append({"id": fid, "path": fname, "class": cls, "print_width_mm": width_mm,
-                      "garments": ["black", "white"], "consent": "synthetic", "notes": notes})
+        items.append(
+            {
+                "id": fid,
+                "path": fname,
+                "class": cls,
+                "print_width_mm": width_mm,
+                "garments": ["black", "white"],
+                "consent": "synthetic",
+                "notes": notes,
+            }
+        )
     manifest = out_dir / "manifest.yaml"
-    manifest.write_text(yaml.safe_dump({"schema_version": 1, "defaults": {"dpi": 300}, "items": items},
-                                       allow_unicode=True, sort_keys=False), encoding="utf-8")
+    manifest.write_text(
+        yaml.safe_dump(
+            {"schema_version": 1, "defaults": {"dpi": 300}, "items": items}, allow_unicode=True, sort_keys=False
+        ),
+        encoding="utf-8",
+    )
     return manifest

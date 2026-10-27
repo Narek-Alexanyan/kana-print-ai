@@ -8,6 +8,8 @@ channel of both reference files byte-for-byte (r = 1 and r = 2).
 
 from __future__ import annotations
 
+from typing import Any
+
 import cv2
 import numpy as np
 
@@ -16,7 +18,7 @@ from kana_engine.core.imageops import MM_PER_INCH
 
 def disk(radius_px: int) -> np.ndarray:
     r = int(radius_px)
-    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    yy, xx = np.mgrid[-r : r + 1, -r : r + 1]
     return ((xx * xx + yy * yy) <= r * r).astype(np.uint8)
 
 
@@ -38,8 +40,8 @@ def white_from_alpha(alpha: np.ndarray, radius_px: int) -> np.ndarray:
 
 def estimate_choke(alpha: np.ndarray, white_ink: np.ndarray, max_radius: int = 6) -> dict:
     """Which disk radius best explains an existing white channel (for inspecting reference files)."""
-    best = {"radius_px": None, "exact_fraction": 0.0}
-    scores = {}
+    best: dict[str, Any] = {"radius_px": None, "exact_fraction": 0.0}
+    scores: dict[int, float] = {}
     for r in range(0, max_radius + 1):
         exact = float((white_from_alpha(alpha, r) == white_ink).mean())
         scores[r] = exact

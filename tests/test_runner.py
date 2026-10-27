@@ -84,10 +84,13 @@ def test_report_written_with_relative_assets(e2e):
 
 
 def test_lanczos_is_deterministic(tmp_path, fixtures_dir):
-    mpath = write_manifest(tmp_path / "m.yaml", [
-        {"id": "glow", "path": str(fixtures_dir / "c5_glow.png"), "class": "C5", "print_width_mm": 120},
-        {"id": "logo", "path": str(fixtures_dir / "c1_logo.jpg"), "class": "C1", "print_width_mm": 90},
-    ])
+    mpath = write_manifest(
+        tmp_path / "m.yaml",
+        [
+            {"id": "glow", "path": str(fixtures_dir / "c5_glow.png"), "class": "C5", "print_width_mm": 120},
+            {"id": "logo", "path": str(fixtures_dir / "c1_logo.jpg"), "class": "C1", "print_width_mm": 90},
+        ],
+    )
     hashes = []
     for rid in ("a", "b"):
         r, _ = run(mpath, ["p0"], tmp_path / "runs", Limits(), tmp_path / "models", run_id=rid)
@@ -96,8 +99,12 @@ def test_lanczos_is_deterministic(tmp_path, fixtures_dir):
 
 
 def test_unknown_pipeline_and_bad_manifest_exit_2(tmp_path, fixtures_dir):
-    assert main(["run", "--manifest", str(fixtures_dir / "manifest.yaml"), "--pipelines", "p9",
-                 "--out", str(tmp_path)]) == 2
+    assert (
+        main(["run", "--manifest", str(fixtures_dir / "manifest.yaml"), "--pipelines", "p9", "--out", str(tmp_path)])
+        == 2
+    )
     bad = tmp_path / "bad.yaml"
-    bad.write_text("schema_version: 1\nitems:\n  - id: 'Bad Id'\n    path: x.png\n    class: C1\n    print_width_mm: 10\n")
+    bad.write_text(
+        "schema_version: 1\nitems:\n  - id: 'Bad Id'\n    path: x.png\n    class: C1\n    print_width_mm: 10\n"
+    )
     assert main(["run", "--manifest", str(bad), "--out", str(tmp_path)]) == 2

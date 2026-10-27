@@ -34,10 +34,10 @@ def _paste(rgba: np.ndarray, mask: np.ndarray, x: int, y: int, rgb: tuple[int, i
     mask = mask[: rgba.shape[0] - y, : rgba.shape[1] - x]  # clip to canvas
     h, w = mask.shape
     m = mask.astype(np.float32)[:, :, None] / 255
-    reg = rgba[y:y + h, x:x + w].astype(np.float32)
+    reg = rgba[y : y + h, x : x + w].astype(np.float32)
     reg[:, :, :3] = reg[:, :, :3] * (1 - m) + np.asarray(rgb, np.float32) * m
     reg[:, :, 3:] = np.maximum(reg[:, :, 3:], m * 255)
-    rgba[y:y + h, x:x + w] = reg.round().astype(np.uint8)
+    rgba[y : y + h, x : x + w] = reg.round().astype(np.uint8)
 
 
 def edge_art(size_mm: float, dpi: float) -> np.ndarray:
@@ -51,7 +51,7 @@ def edge_art(size_mm: float, dpi: float) -> np.ndarray:
     for label, (rgb, _) in CORNERS.items():
         y = 0 if label[0] == "T" else n - sq
         x = 0 if label[1] == "L" else n - sq
-        a[y:y + sq, x:x + sq] = (*rgb, 255)
+        a[y : y + sq, x : x + sq] = (*rgb, 255)
         t = _label(label, max(4, round(sq * 0.44)))
         _paste(a, t, x + (sq - t.shape[1]) // 2, y + (sq - t.shape[0]) // 2, (255, 255, 255))
     t = _label(f"KANA edge test {size_mm:g} mm", max(4, round(min(6 * mm, n * 0.06))))
@@ -61,16 +61,21 @@ def edge_art(size_mm: float, dpi: float) -> np.ndarray:
     return a
 
 
-def edge_test(out_dir: Path, icc: bytes, size_mm: float = 100, dpi: float = 300, choke_radius_px: int = 2,
-              margin_mm: float = 5) -> list[Path]:
+def edge_test(
+    out_dir: Path, icc: bytes, size_mm: float = 100, dpi: float = 300, choke_radius_px: int = 2, margin_mm: float = 5
+) -> list[Path]:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     art = edge_art(size_mm, dpi)
     pad = round(margin_mm / 25.4 * dpi)
     outs = []
-    for name, rgba in [(f"edge_touching_{size_mm:g}mm.tif", art),
-                       (f"edge_margin_{margin_mm:g}mm_{size_mm + 2 * margin_mm:g}mm.tif",
-                        np.pad(art, ((pad, pad), (pad, pad), (0, 0))))]:
+    for name, rgba in [
+        (f"edge_touching_{size_mm:g}mm.tif", art),
+        (
+            f"edge_margin_{margin_mm:g}mm_{size_mm + 2 * margin_mm:g}mm.tif",
+            np.pad(art, ((pad, pad), (pad, pad), (0, 0))),
+        ),
+    ]:
         cmyk, alpha = rgba_to_cmyk(rgba, icc)
         ink = white_from_alpha(alpha, choke_radius_px)
         p = out_dir / name

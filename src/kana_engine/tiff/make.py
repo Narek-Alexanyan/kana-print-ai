@@ -15,14 +15,22 @@ from kana_engine.tiff.encoder import EncoderOptions, SpotChannel, rgba_to_cmyk, 
 
 def icc_from_tiff(path: Path) -> bytes:
     with tifffile.TiffFile(path) as t:
-        pg = t.pages[0]
+        pg = t.pages.first
         if 34675 not in pg.tags:
             raise ValueError(f"{path} has no embedded ICC profile")
         return pg.tags[34675].value
 
 
-def make_spot_tiff(src: Path, out: Path, width_mm: float, icc: bytes, choke_radius_px: int,
-                   dpi: float = 300, spot_name: str = "W1", options: EncoderOptions | None = None) -> dict:
+def make_spot_tiff(
+    src: Path,
+    out: Path,
+    width_mm: float,
+    icc: bytes,
+    choke_radius_px: int,
+    dpi: float = 300,
+    spot_name: str = "W1",
+    options: EncoderOptions | None = None,
+) -> dict:
     limits = Limits()
     configure_vips(limits.threads)
     info = inspect_source(src, limits)
@@ -32,6 +40,11 @@ def make_spot_tiff(src: Path, out: Path, width_mm: float, icc: bytes, choke_radi
     cmyk, alpha = rgba_to_cmyk(rgba, icc)
     ink = white_from_alpha(alpha, choke_radius_px)
     write_spot_tiff(out, cmyk, alpha, [SpotChannel(spot_name, ink)], dpi, icc, options)
-    return {"output": str(out), "width_px": tw, "height_px": th, "choke_radius_px": choke_radius_px,
-            "source_has_alpha": bool(info.has_alpha), "notes": notes +
-            ([] if info.has_alpha else ["source has no transparency: W1 covers the whole rectangle"])}
+    return {
+        "output": str(out),
+        "width_px": tw,
+        "height_px": th,
+        "choke_radius_px": choke_radius_px,
+        "source_has_alpha": bool(info.has_alpha),
+        "notes": notes + ([] if info.has_alpha else ["source has no transparency: W1 covers the whole rectangle"]),
+    }

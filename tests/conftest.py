@@ -27,8 +27,12 @@ def _chunk(kind: bytes, data: bytes) -> bytes:
 def write_bomb_png(path: Path, w: int = 20000, h: int = 20000) -> Path:
     """Tiny file whose header claims w x h RGBA pixels (400 MP by default)."""
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr)
-                     + _chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + _chunk(b"IEND", b""))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", zlib.compress(b"\x00" * 64))
+        + _chunk(b"IEND", b"")
+    )
     return path
 
 

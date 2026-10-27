@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -24,28 +25,30 @@ from kana_engine.lab.schema import ErrorInfo, ItemResult, PipelineResult, RunRes
 def environment() -> dict[str, str]:
     env = {"python": platform.python_version(), "platform": platform.platform(), "kana_engine": __version__}
     for pkg in ("numpy", "opencv-python-headless", "pyvips", "pyvips-binary", "torch", "spandrel"):
-        try:
+        with contextlib.suppress(metadata.PackageNotFoundError):
             env[pkg] = metadata.version(pkg)
-        except metadata.PackageNotFoundError:
-            pass
     try:
         import pyvips
 
         env["libvips"] = f"{pyvips.version(0)}.{pyvips.version(1)}.{pyvips.version(2)}"
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:  # version probe only; never fail a run over it
+        env["libvips"] = "unknown"
     return env
 
 
 def _worker_env(limits: Limits) -> dict[str, str]:
     env = dict(os.environ)
     n = str(max(1, limits.threads))
-    env.update({
-        "MALLOC_ARENA_MAX": "2",       # keeps virtual size sane under RLIMIT_AS with many threads
-        "OMP_NUM_THREADS": n, "MKL_NUM_THREADS": n, "OPENBLAS_NUM_THREADS": n,
-        "VIPS_CONCURRENCY": n,
-        "PYTHONHASHSEED": "0",
-    })
+    env.update(
+        {
+            "MALLOC_ARENA_MAX": "2",  # keeps virtual size sane under RLIMIT_AS with many threads
+            "OMP_NUM_THREADS": n,
+            "MKL_NUM_THREADS": n,
+            "OPENBLAS_NUM_THREADS": n,
+            "VIPS_CONCURRENCY": n,
+            "PYTHONHASHSEED": "0",
+        }
+    )
     return env
 
 
@@ -58,11 +61,21 @@ def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str 
     try:
         proc = subprocess.run(
             [python, "-m", "kana_engine.lab.worker", str(tpath), str(rpath)],
-            env=_worker_env(limits), capture_output=True, text=True, timeout=limits.timeout_s,
+            env=_worker_env(limits),
+            capture_output=True,
+            text=True,
+            timeout=limits.timeout_s,
         )
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": {"code": ErrorCode.TIMEOUT.value, "stage": "", "details": {},
-                                       "message": f"task exceeded {limits.timeout_s} s"}}
+        return {
+            "ok": False,
+            "error": {
+                "code": ErrorCode.TIMEOUT.value,
+                "stage": "",
+                "details": {},
+                "message": f"task exceeded {limits.timeout_s} s",
+            },
+        }
     if rpath.is_file():
         return json.loads(rpath.read_text())
     rc = proc.returncode
@@ -74,23 +87,55 @@ def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str 
     hint = ""
     if code is ErrorCode.WORKER_CRASHED and rc in (-signal.SIGSEGV, -signal.SIGKILL, -signal.SIGABRT):
         hint = f"; native crash, often an allocation failure under the {limits.mem_limit_mb} MB cap"
-    return {"ok": False, "error": {"code": code.value, "stage": "", "message": f"worker exited {rc}{sig}{hint}",
-                                   "details": {"stderr_tail": tail}}}
+    return {
+        "ok": False,
+        "error": {
+            "code": code.value,
+            "stage": "",
+            "message": f"worker exited {rc}{sig}{hint}",
+            "details": {"stderr_tail": tail},
+        },
+    }
 
 
-def _run_item(item: Item, manifest_path: Path, dpi_default: float, pipelines: list[str], run_dir: Path,
-              limits: Limits, models_dir: Path, allow_nc: bool) -> ItemResult:
+def _run_item(
+    item: Item,
+    manifest_path: Path,
+    dpi_default: float,
+    pipelines: list[str],
+    run_dir: Path,
+    limits: Limits,
+    models_dir: Path,
+    allow_nc: bool,
+) -> ItemResult:
     dpi = item.dpi or dpi_default
     src = resolve(manifest_path, item)
     item_dir = run_dir / "items" / item.id
     item_dir.mkdir(parents=True, exist_ok=True)
     tasks_dir = run_dir / "tasks" / item.id
     res = ItemResult(
-        item_id=item.id, item_class=item.item_class, consent=item.consent, garments=item.garments, notes=item.notes,
-        source=SourceRecord(path=item.path), target=TargetRecord(width_mm=item.print_width_mm, dpi=dpi), status="ok",
+        item_id=item.id,
+        item_class=item.item_class,
+        consent=item.consent,
+        garments=item.garments,
+        notes=item.notes,
+        source=SourceRecord(path=item.path),
+        target=TargetRecord(width_mm=item.print_width_mm, dpi=dpi),
+        status="ok",
     )
-    sr = run_task({"kind": "source", "src": str(src), "width_mm": item.print_width_mm, "dpi": dpi,
-                   "item_dir": str(item_dir), "limits": limits.model_dump()}, tasks_dir, "source", limits)
+    sr = run_task(
+        {
+            "kind": "source",
+            "src": str(src),
+            "width_mm": item.print_width_mm,
+            "dpi": dpi,
+            "item_dir": str(item_dir),
+            "limits": limits.model_dump(),
+        },
+        tasks_dir,
+        "source",
+        limits,
+    )
     if not sr["ok"]:
         res.status, res.error = "error", ErrorInfo(**sr["error"])
         return res
@@ -100,13 +145,27 @@ def _run_item(item: Item, manifest_path: Path, dpi_default: float, pipelines: li
     res.assets = {k: f"items/{item.id}/{v}" for k, v in d["assets"].items()}
 
     for pid in pipelines:
-        pr = run_task({
-            "kind": "pipeline", "pipeline_id": pid, "src": str(src), "out_dir": str(item_dir / pid),
-            "width_px": res.target.width_px, "height_px": res.target.height_px, "dpi": dpi,
-            "item_class": item.item_class, "models_dir": str(models_dir), "allow_non_commercial": allow_nc,
-            "src_has_alpha": res.source.has_alpha, "border_clear": d["border_clear"],
-            "detail_center": d["detail_center"], "limits": limits.model_dump(),
-        }, tasks_dir, pid, limits)
+        pr = run_task(
+            {
+                "kind": "pipeline",
+                "pipeline_id": pid,
+                "src": str(src),
+                "out_dir": str(item_dir / pid),
+                "width_px": res.target.width_px,
+                "height_px": res.target.height_px,
+                "dpi": dpi,
+                "item_class": item.item_class,
+                "models_dir": str(models_dir),
+                "allow_non_commercial": allow_nc,
+                "src_has_alpha": res.source.has_alpha,
+                "border_clear": d["border_clear"],
+                "detail_center": d["detail_center"],
+                "limits": limits.model_dump(),
+            },
+            tasks_dir,
+            pid,
+            limits,
+        )
         base = {"pipeline_id": pid, "timing_s": pr.get("timing_s"), "peak_rss_mb": pr.get("peak_rss_mb")}
         if pr["ok"]:
             data = pr["data"]
@@ -121,8 +180,16 @@ def _run_item(item: Item, manifest_path: Path, dpi_default: float, pipelines: li
     return res
 
 
-def run(manifest_path: Path, pipelines: list[str], out_root: Path, limits: Limits, models_dir: Path,
-        jobs: int = 1, run_id: str | None = None, allow_non_commercial: bool = False) -> tuple[RunResult, Path]:
+def run(
+    manifest_path: Path,
+    pipelines: list[str],
+    out_root: Path,
+    limits: Limits,
+    models_dir: Path,
+    jobs: int = 1,
+    run_id: str | None = None,
+    allow_non_commercial: bool = False,
+) -> tuple[RunResult, Path]:
     unknown = [p for p in pipelines if p not in PIPELINES]
     if unknown:
         raise KanaError(ErrorCode.MANIFEST_INVALID, f"unknown pipelines {unknown}; available: {sorted(PIPELINES)}")
@@ -136,15 +203,30 @@ def run(manifest_path: Path, pipelines: list[str], out_root: Path, limits: Limit
     run_dir.mkdir(parents=True)
 
     def one(item: Item) -> ItemResult:
-        return _run_item(item, manifest_path, manifest.defaults.dpi, pipelines, run_dir, limits,
-                         Path(models_dir).resolve(), allow_non_commercial)
+        return _run_item(
+            item,
+            manifest_path,
+            manifest.defaults.dpi,
+            pipelines,
+            run_dir,
+            limits,
+            Path(models_dir).resolve(),
+            allow_non_commercial,
+        )
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         items = list(ex.map(one, manifest.items))
 
     result = RunResult(
-        run_id=run_id, created_at=now.isoformat(), tool_version=__version__, manifest_path=str(manifest_path),
-        manifest_sha256=msha, pipelines=pipelines, limits=limits, environment=environment(), items=items,
+        run_id=run_id,
+        created_at=now.isoformat(),
+        tool_version=__version__,
+        manifest_path=str(manifest_path),
+        manifest_sha256=msha,
+        pipelines=pipelines,
+        limits=limits,
+        environment=environment(),
+        items=items,
     )
     (run_dir / "results.json").write_text(result.model_dump_json(indent=2))
     from kana_engine.lab.report import write_report

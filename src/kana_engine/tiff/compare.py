@@ -14,9 +14,14 @@ def signature(rep: dict) -> dict:
     ids = res.get(1053, {}).get("decoded") or []
     alt = res.get(1067, {}).get("decoded") or []
     return {
-        "byteorder": lay["byteorder"], "bigtiff": lay["bigtiff"], "photometric": lay["photometric"],
-        "samples_per_pixel": lay["samples_per_pixel"], "bits_per_sample": lay["bits_per_sample"],
-        "extra_samples": lay["extra_samples"], "planar": lay["planar"], "compression": lay["compression"],
+        "byteorder": lay["byteorder"],
+        "bigtiff": lay["bigtiff"],
+        "photometric": lay["photometric"],
+        "samples_per_pixel": lay["samples_per_pixel"],
+        "bits_per_sample": lay["bits_per_sample"],
+        "extra_samples": lay["extra_samples"],
+        "planar": lay["planar"],
+        "compression": lay["compression"],
         "dpi": lay["dpi"],
         "channels": [(c["role"], c["name"], c.get("display_kind")) for c in rep["channels"]],
         "naming_resources": {i: res[i]["decoded"] for i in sorted(NAMING_RESOURCES) if i in res},
@@ -41,9 +46,15 @@ def compare(ours: dict, ref: dict) -> list[dict]:
     if extra_res:
         diffs.append({"field": "resources_only_in_ours", "ours": extra_res, "reference": []})
     if missing_res:
-        diffs.append({"field": "resources_only_in_reference", "ours": [], "reference": missing_res,
-                      "severity": "info",
-                      "note": "non-naming Photoshop UI resources; RIP relevance unknown until the Maintop test"})
+        diffs.append(
+            {
+                "field": "resources_only_in_reference",
+                "ours": [],
+                "reference": missing_res,
+                "severity": "info",
+                "note": "non-naming Photoshop UI resources; RIP relevance unknown until the Maintop test",
+            }
+        )
     return diffs
 
 

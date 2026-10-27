@@ -26,21 +26,32 @@ def _cmd_run(a: argparse.Namespace) -> int:
     )
     pipelines = [p.strip() for p in a.pipelines.split(",") if p.strip()]
     try:
-        result, run_dir = run(Path(a.manifest), pipelines, Path(a.out), limits, Path(a.models_dir),
-                              jobs=a.jobs, run_id=a.run_id, allow_non_commercial=a.allow_non_commercial)
+        result, run_dir = run(
+            Path(a.manifest),
+            pipelines,
+            Path(a.out),
+            limits,
+            Path(a.models_dir),
+            jobs=a.jobs,
+            run_id=a.run_id,
+            allow_non_commercial=a.allow_non_commercial,
+        )
     except KanaError as e:
         print(f"error: {e.code}: {e.message}", file=sys.stderr)
         return 2
     counts: dict[str, int] = {}
     for it in result.items:
         if it.status == "error":
+            assert it.error is not None
             counts["item-error"] = counts.get("item-error", 0) + 1
             print(f"  {it.item_id:24} ERROR {it.error.code}: {it.error.message}")
             continue
         for p in it.pipelines:
-            label = p.qa.status if p.status == "ok" else p.status.upper()
+            label = p.qa.status if p.status == "ok" and p.qa else p.status.upper()
             counts[label] = counts.get(label, 0) + 1
-            extra = f"{p.error.code}: {p.error.message}" if p.error else f"{p.timing_s:.1f}s, {p.peak_rss_mb or 0:.0f} MB"
+            extra = (
+                f"{p.error.code}: {p.error.message}" if p.error else f"{p.timing_s:.1f}s, {p.peak_rss_mb or 0:.0f} MB"
+            )
             print(f"  {it.item_id:24} {p.pipeline_id:4} {label:8} {extra}")
     print(f"\nrun: {run_dir}\nreport: {run_dir / 'report.html'}\nresults: {run_dir / 'results.json'}")
     print("totals: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
@@ -88,7 +99,7 @@ def _cmd_doctor(a: argparse.Namespace) -> int:
 
         pyvips.Image.text("Երևան Москва", font="DejaVu Sans 12")
         print(f"{'text rendering':24} ok")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"{'text rendering':24} FAILED ({e})")
     return 0
 
@@ -140,7 +151,9 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
         from kana_engine.tiff.make import icc_from_tiff
 
         if not a.icc_from or not a.out:
-            print("edgetest needs --icc-from REFERENCE.tif --out FOLDER (the positional file is ignored)", file=sys.stderr)
+            print(
+                "edgetest needs --icc-from REFERENCE.tif --out FOLDER (the positional file is ignored)", file=sys.stderr
+            )
             return 2
         for p in edge_test(Path(a.out), icc_from_tiff(Path(a.icc_from)), choke_radius_px=a.choke_px):
             print(p)
@@ -151,8 +164,15 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
         if not a.icc_from or a.width_mm is None or not a.out:
             print("make needs --icc-from REFERENCE.tif --width-mm N --out FILE.tif", file=sys.stderr)
             return 2
-        res = make_spot_tiff(Path(a.file), Path(a.out), a.width_mm, icc_from_tiff(Path(a.icc_from)),
-                             a.choke_px, dpi=a.dpi, spot_name=a.spot_name)
+        res = make_spot_tiff(
+            Path(a.file),
+            Path(a.out),
+            a.width_mm,
+            icc_from_tiff(Path(a.icc_from)),
+            a.choke_px,
+            dpi=a.dpi,
+            spot_name=a.spot_name,
+        )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     return 2
@@ -160,17 +180,25 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
 
 def _print_tiff_summary(rep: dict) -> None:
     lay = rep["layout"]
-    print(f"{rep['file']}  {lay['width']}x{lay['height']} px @ {lay['dpi']} DPI  photometric={lay['photometric']}"
-          f"  compression={lay['compression']}  byteorder={lay['byteorder']}  software={rep['software']}")
+    print(
+        f"{rep['file']}  {lay['width']}x{lay['height']} px @ {lay['dpi']} DPI  photometric={lay['photometric']}"
+        f"  compression={lay['compression']}  byteorder={lay['byteorder']}  software={rep['software']}"
+    )
     print(f"ICC: {(rep['icc'] or {}).get('description')}   layers saved: {rep['has_layers']}")
     for c in rep["channels"]:
         extra = f"  [{c.get('display_kind')}]" if c.get("display_kind") else ""
         print(f"  ch{c['index']}: {c['role']:18} {c['name'] or ''}{extra}")
     for s in rep.get("pixels", {}).get("spots", []):
         ch = s["choke"]
-        print(f"  spot {s['name']}: {s['polarity']}; choke radius {ch['radius_px']} px "
-              f"(byte-identical: {ch['byte_identical']}); ink outside transparency: {s['ink_outside_alpha_px']} px"
-              + (f"; white under heavy black: {s['white_under_high_K_mean']}" if s.get("white_under_high_K_mean") is not None else ""))
+        print(
+            f"  spot {s['name']}: {s['polarity']}; choke radius {ch['radius_px']} px "
+            f"(byte-identical: {ch['byte_identical']}); ink outside transparency: {s['ink_outside_alpha_px']} px"
+            + (
+                f"; white under heavy black: {s['white_under_high_K_mean']}"
+                if s.get("white_under_high_K_mean") is not None
+                else ""
+            )
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -208,7 +236,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     t = sub.add_parser("tiff", help="Photoshop spot-channel TIFF tools (inspect, compare, matrix, make)")
     t.add_argument("action", choices=["inspect", "compare", "matrix", "make", "edgetest"])
-    t.add_argument("file", nargs="?", default="", help="TIFF to inspect/compare/use as reference; for make: source PNG/JPEG")
+    t.add_argument(
+        "file", nargs="?", default="", help="TIFF to inspect/compare/use as reference; for make: source PNG/JPEG"
+    )
     t.add_argument("other", nargs="?", help="compare: the reference TIFF")
     t.add_argument("--json", help="inspect: also write the full report as JSON")
     t.add_argument("--out", help="matrix: output folder; make: output TIFF")

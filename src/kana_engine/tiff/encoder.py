@@ -14,6 +14,7 @@ from __future__ import annotations
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import tifffile
@@ -34,23 +35,25 @@ class SpotChannel:
 
 @dataclass
 class EncoderOptions:
-    transparency_name: str = "Прозрачность"   # what Russian-UI Photoshop wrote in the references
-    name_codepage: str = "cp1251"             # Pascal names use the system code page
+    transparency_name: str = "Прозрачность"  # what Russian-UI Photoshop wrote in the references
+    name_codepage: str = "cp1251"  # Pascal names use the system code page
     write_transparency: bool = True
-    alpha_extra_sample: int = 1               # 1 = associated alpha (as Photoshop)
-    spot_extra_sample: int = 0                # 0 = unspecified (as Photoshop)
-    invert_spots: bool = True                 # Photoshop stores 0 = full ink
+    alpha_extra_sample: int = 1  # 1 = associated alpha (as Photoshop)
+    spot_extra_sample: int = 0  # 0 = unspecified (as Photoshop)
+    invert_spots: bool = True  # Photoshop stores 0 = full ink
     resources: frozenset[int] = DEFAULT_RESOURCES
-    compression: str | None = None            # None | "lzw" | "zip"
+    compression: str | None = None  # None | "lzw" | "zip"
     predictor: bool = False
-    byteorder: str = "<"
-    first_spot_id: int = 7                    # per-document IDs; references used 13 and 7
+    byteorder: Literal["<", ">"] = "<"
+    first_spot_id: int = 7  # per-document IDs; references used 13 and 7
     software: str = f"KANA Print AI kana_engine {__version__}"
 
 
 def _resource_blob(spots: list[SpotChannel], dpi: float, o: EncoderOptions) -> bytes:
     names = ([o.transparency_name] if o.write_transparency else []) + [s.name for s in spots]
-    display = ([rs.DisplayInfo(0, (65535, 0, 0, 0), 100, 1)] if o.write_transparency else []) + [s.display for s in spots]
+    display = ([rs.DisplayInfo(0, (65535, 0, 0, 0), 100, 1)] if o.write_transparency else []) + [
+        s.display for s in spots
+    ]
     spot_ids = [o.first_spot_id + i for i in range(len(spots))]
     ids = ([0] if o.write_transparency else []) + spot_ids
     blocks = {
@@ -59,15 +62,23 @@ def _resource_blob(spots: list[SpotChannel], dpi: float, o: EncoderOptions) -> b
         1045: rs.encode_unicode_names(names),
         1077: rs.encode_display_info(display),
         1053: rs.encode_alpha_ids(ids),
-        1067: rs.encode_alt_spot_colors([rs.AltSpotColor(i, s.alt_color[0], s.alt_color[1])
-                                         for i, s in zip(spot_ids, spots)]),
+        1067: rs.encode_alt_spot_colors(
+            [rs.AltSpotColor(i, s.alt_color[0], s.alt_color[1]) for i, s in zip(spot_ids, spots, strict=True)]
+        ),
     }
     order = [1005, 1006, 1045, 1077, 1053, 1067]  # Photoshop's order in the references
     return rs.build([rs.Resource(i, blocks[i]) for i in order if i in o.resources])
 
 
-def write_spot_tiff(path: Path, cmyk: np.ndarray, alpha: np.ndarray | None, spots: list[SpotChannel],
-                    dpi: float, icc: bytes | None, options: EncoderOptions | None = None) -> Path:
+def write_spot_tiff(
+    path: Path,
+    cmyk: np.ndarray,
+    alpha: np.ndarray | None,
+    spots: list[SpotChannel],
+    dpi: float,
+    icc: bytes | None,
+    options: EncoderOptions | None = None,
+) -> Path:
     """cmyk: H x W x 4 uint8 ink (0 = none), already premultiplied by alpha if alpha is given."""
     o = options or EncoderOptions()
     h, w = cmyk.shape[:2]
@@ -88,20 +99,34 @@ def write_spot_tiff(path: Path, cmyk: np.ndarray, alpha: np.ndarray | None, spot
     data = np.ascontiguousarray(np.concatenate(planes, axis=2))
 
     compression = {None: None, "lzw": "lzw", "zip": "adobe_deflate"}[o.compression]
-    extratags = [(254, 4, 1, 0, True), (274, 3, 1, 1, True)]  # NewSubfileType, Orientation as Photoshop
+    # NewSubfileType and Orientation, as Photoshop writes them
+    extratags: list[tuple[int, int, int, int | bytes, bool]] = [(254, 4, 1, 0, True), (274, 3, 1, 1, True)]
     blob = _resource_blob(spots, dpi, o)
     if o.resources:
         extratags.append((34377, 1, len(blob), blob, True))
     tifffile.imwrite(
-        path, data, photometric="separated", planarconfig="contig", extrasamples=extras or None,
-        compression=compression, predictor=(2 if o.predictor and compression else None),
-        rowsperstrip=h if compression is None else None, resolution=(dpi, dpi), resolutionunit="INCH",
-        iccprofile=icc, software=o.software, metadata=None, byteorder=o.byteorder, extratags=extratags,
+        path,
+        data,
+        photometric="separated",
+        planarconfig="contig",
+        extrasamples=extras or None,
+        compression=compression,
+        predictor=(2 if o.predictor and compression else None),
+        rowsperstrip=h if compression is None else None,
+        resolution=(dpi, dpi),
+        resolutionunit="INCH",
+        iccprofile=icc,
+        software=o.software,
+        metadata=None,
+        byteorder=o.byteorder,
+        extratags=extratags,
     )
     return Path(path)
 
 
-def rgba_to_cmyk(rgba: np.ndarray, icc: bytes, intent: str = "relative", bpc: bool = True) -> tuple[np.ndarray, np.ndarray]:
+def rgba_to_cmyk(
+    rgba: np.ndarray, icc: bytes, intent: str = "relative", bpc: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
     """sRGB(A) -> CMYK ink in the given output profile, premultiplied by alpha like Photoshop's associated alpha."""
     from kana_engine.core.imageops import from_numpy, to_numpy
 
