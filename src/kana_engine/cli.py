@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -203,6 +204,8 @@ def _print_tiff_summary(rep: dict) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kana-lab", description="KANA Print AI benchmark lab (local, no API keys)")
+    p.add_argument("-v", "--verbose", action="count", default=0, help="log progress (-v) or debug details (-vv)")
+    p.add_argument("--log-json", action="store_true", help="logs as JSON lines on stderr")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="run pipelines over a manifest; writes results.json + report.html")
@@ -259,8 +262,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from kana_engine.core.log import configure
+
     a = build_parser().parse_args(argv)
-    return a.fn(a)
+    configure(["WARNING", "INFO", "DEBUG"][min(a.verbose, 2)], json_format=a.log_json)
+    log = logging.getLogger("kana_engine.cli")
+    try:
+        return a.fn(a)
+    except KanaError as e:
+        log.debug("command failed", exc_info=True)
+        print(f"error: {e.code}: {e.message}", file=sys.stderr)
+    except OSError as e:  # missing/unreadable input, unwritable output
+        log.debug("command failed", exc_info=True)
+        print(f"error: {e.strerror or e}: {e.filename or ''}".rstrip(": "), file=sys.stderr)
+    except ValueError as e:  # invalid input values (e.g. negative choke, TIFF without ICC)
+        log.debug("command failed", exc_info=True)
+        print(f"error: {e}", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

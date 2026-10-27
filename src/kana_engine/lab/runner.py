@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import platform
 import signal
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from importlib import metadata
@@ -17,9 +19,12 @@ from pathlib import Path
 from kana_engine import __version__
 from kana_engine.core.errors import SKIP_CODES, ErrorCode, KanaError
 from kana_engine.core.limits import Limits
+from kana_engine.core.log import fields
 from kana_engine.lab.manifest import Item, load_manifest, resolve
 from kana_engine.lab.pipelines import PIPELINES
 from kana_engine.lab.schema import ErrorInfo, ItemResult, PipelineResult, RunResult, SourceRecord, TargetRecord
+
+log = logging.getLogger(__name__)
 
 
 def environment() -> dict[str, str]:
@@ -52,7 +57,7 @@ def _worker_env(limits: Limits) -> dict[str, str]:
     return env
 
 
-def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str = sys.executable) -> dict:
+def _run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str = sys.executable) -> dict:
     """Run one task in a subprocess. Returns {"ok", "data"|"error", "timing_s", "peak_rss_mb"}."""
     task_dir.mkdir(parents=True, exist_ok=True)
     tpath, rpath = task_dir / f"{name}.task.json", task_dir / f"{name}.result.json"
@@ -96,6 +101,19 @@ def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str 
             "details": {"stderr_tail": tail},
         },
     }
+
+
+def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str = sys.executable) -> dict:
+    """Run one task in a capped subprocess and log its outcome."""
+    t0 = time.monotonic()
+    res = _run_task(task, task_dir, name, limits, python)
+    f = fields(task=f"{task_dir.name}/{name}", ok=res["ok"], wall_s=round(time.monotonic() - t0, 2))
+    if res["ok"]:
+        log.info("task finished", extra=f)
+    else:
+        f["fields"].update(code=res["error"]["code"], message=res["error"]["message"])
+        log.warning("task failed", extra=f)
+    return res
 
 
 def _run_item(
@@ -201,6 +219,7 @@ def run(
     if run_dir.exists():
         raise KanaError(ErrorCode.MANIFEST_INVALID, f"run directory already exists: {run_dir}")
     run_dir.mkdir(parents=True)
+    log.info("run started", extra=fields(run_id=run_id, items=len(manifest.items), pipelines=pipelines, jobs=jobs))
 
     def one(item: Item) -> ItemResult:
         return _run_item(
@@ -232,4 +251,5 @@ def run(
     from kana_engine.lab.report import write_report
 
     write_report(result, run_dir / "report.html")
+    log.info("run finished", extra=fields(run_id=run_id, run_dir=str(run_dir)))
     return result, run_dir
