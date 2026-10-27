@@ -1,0 +1,149 @@
+{
+ "_note": "Structure signature of KANA's Photoshop 23.1 W1 TIFFs (CMYK + transparency + spot W1). No pixel data. Both founder references (white-only 10x6 and colour 33x35) have exactly this signature. Regenerate only from those files; see tests/test_golden_tiff.py.",
+ "signature": {
+  "byteorder": "<",
+  "bigtiff": false,
+  "photometric": 5,
+  "samples_per_pixel": 6,
+  "bits_per_sample": 8,
+  "extra_samples": [
+   1,
+   0
+  ],
+  "planar": 1,
+  "compression": 1,
+  "dpi": 300.0,
+  "channels": [
+   [
+    "colour",
+    "C",
+    null
+   ],
+   [
+    "colour",
+    "M",
+    null
+   ],
+   [
+    "colour",
+    "Y",
+    null
+   ],
+   [
+    "colour",
+    "K",
+    null
+   ],
+   [
+    "associated alpha",
+    "Прозрачность",
+    "alpha (masked areas)"
+   ],
+   [
+    "unspecified",
+    "W1",
+    "spot"
+   ]
+  ],
+  "naming_resources": {
+   "1006": [
+    "Прозрачность",
+    "W1"
+   ],
+   "1045": [
+    "Прозрачность",
+    "W1"
+   ],
+   "1077": [
+    {
+     "color_space": 0,
+     "color": [
+      65535,
+      0,
+      0,
+      0
+     ],
+     "opacity": 100,
+     "kind": 1,
+     "kind_name": "alpha (masked areas)",
+     "color_space_name": "RGB"
+    },
+    {
+     "color_space": 0,
+     "color": [
+      65535,
+      0,
+      0,
+      0
+     ],
+     "opacity": 100,
+     "kind": 2,
+     "kind_name": "spot",
+     "color_space_name": "RGB"
+    }
+   ]
+  },
+  "alpha_id_count": 2,
+  "alt_spot_ids_match_alpha_ids": true,
+  "alt_spot_colors": [
+   [
+    7,
+    [
+     6260,
+     9037,
+     7816,
+     0
+    ]
+   ]
+  ],
+  "icc": "ec41aacd3d0a95e9",
+  "spot_polarity": [
+   "inverted (0 = full ink)"
+  ],
+  "tags_present": [
+   "254",
+   "258",
+   "259",
+   "262",
+   "274",
+   "277",
+   "282",
+   "283",
+   "284",
+   "296",
+   "338",
+   "34377",
+   "34675"
+  ],
+  "resource_ids": [
+   1061,
+   1082,
+   1083,
+   1005,
+   1062,
+   1006,
+   1045,
+   1077,
+   1053,
+   1067,
+   1037,
+   1049,
+   1011,
+   10000,
+   1013,
+   1016,
+   1043,
+   1024,
+   1026,
+   1072,
+   1069,
+   1032,
+   1054,
+   1050,
+   1064,
+   1044,
+   1036,
+   1057
+  ]
+ }
+}

@@ -64,7 +64,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PTH"]
 "src/kana_engine/lab/report.py" = ["E501"]  # inline HTML/CSS template strings
-"research/**" = ["S", "PTH", "B", "SIM"]
+"research/**" = ["S", "PTH", "B", "SIM", "E501"]
+"scripts/**" = ["S607"]  # git is resolved from PATH on purpose
 
 [tool.mypy]
 python_version = "3.12"
