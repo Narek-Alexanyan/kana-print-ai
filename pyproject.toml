@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kana-engine"
+version = "0.1.0"
+description = "KANA Print AI image engine and benchmark lab (M1)"
+requires-python = ">=3.12"
+dependencies = [
+    "pyvips[binary]>=3.0",          # libvips (LGPL-2.1) bundled; pyvips MIT
+    "numpy>=2.0",
+    "opencv-python-headless>=4.10", # Apache-2.0
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# Local super-resolution (Real-ESRGAN via spandrel). Install torch CPU wheels with:
+#   pip install -e ".[sr]" --extra-index-url https://download.pytorch.org/whl/cpu
+sr = ["torch>=2.4", "spandrel>=0.4"]
+dev = ["pytest>=8", "jsonschema>=4.22"]
+
+[project.scripts]
+kana-lab = "kana_engine.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kana_engine = ["schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: takes more than a few seconds", "sr: needs torch + Real-ESRGAN weights"]
