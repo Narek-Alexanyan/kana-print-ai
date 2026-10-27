@@ -189,3 +189,37 @@ kana-print-ai/
 - [ ] After S7: create the BACKLOG cards as GitHub Issues with labels
 
 Each item is completed in the order above and verified by the full test suite; results are in §8 (added at the end of R0).
+
+---
+
+## 8. Results (2026-10-27)
+
+**Commits** (local `main`, not pushed):
+- `chore` snapshot of the pre-R0 state;
+- `chore(deps)` declare deps + lock;
+- `refactor` package split;
+- `style` ruff/mypy;
+- `feat(core)` logging + CLI errors;
+- `test` golden signature + guard;
+- `docs` docs + CI.
+
+| Check | Result |
+|---|---|
+| Full suite, project venv (Python 3.14, torch, weights, references present) | 67 passed |
+| Clean clone (only tracked files, as CI sees it), locked deps, Python 3.12 | ruff ok, format ok, mypy ok; 60 passed, 7 skipped (reference TIFFs, SR weights) |
+| Locked install, Python 3.14 and 3.12 (before the restructure) | 56 passed, 1 skipped (SR) each |
+| Regression: `tiff make` on the tiger PNG after the restructure | **byte-identical** (all 6 channels) to `C_python_from_png_tiger_10cm.tif`, which printed correctly in Maintop |
+| Reference TIFF checksums before/after | unchanged |
+| Tracked-file guard | 82 files, ok (no images, TIFF, weights, dataset, runs or secrets) |
+| Mutation check of the golden test | lowercase `w1` → fails on `channels`; non-inverted W1 → fails on `spot_polarity` |
+
+**Behaviour changes (intentional, small):**
+- Missing files and invalid values print `error: …` and exit 2 instead of a traceback.
+- A negative `--choke-px` is an error.
+- New global options `-v`, `-vv`, `--log-json`.
+- All existing commands and options are unchanged.
+
+**Open:**
+- S7: push to GitHub, after founder login and approval of the file list.
+- T-R01: create Issues from `BACKLOG.md`.
+- T-G1: formal G1.6 comparison.
