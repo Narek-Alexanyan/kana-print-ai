@@ -108,3 +108,35 @@ def test_unknown_pipeline_and_bad_manifest_exit_2(tmp_path, fixtures_dir):
         "schema_version: 1\nitems:\n  - id: 'Bad Id'\n    path: x.png\n    class: C1\n    print_width_mm: 10\n"
     )
     assert main(["run", "--manifest", str(bad), "--out", str(tmp_path)]) == 2
+
+
+def test_failed_pipeline_task_leaves_no_partial_files(tmp_path):
+    """Issue #3: a worker that dies after writing output (crash, OOM in QA) must not leave files behind."""
+    from kana_engine.core.limits import Limits
+    from kana_engine.lab.runner import run_task
+
+    out_dir = tmp_path / "items" / "x" / "p0"
+    out_dir.mkdir(parents=True)
+    (out_dir / "output.png").write_bytes(b"partial")
+    (out_dir / "thumb.png").write_bytes(b"partial")
+    task = {"kind": "pipeline", "out_dir": str(out_dir), "limits": Limits().model_dump()}
+    res = run_task(task, tmp_path / "tasks" / "x", "p0", Limits(), python="/bin/false")  # exits 1, no result
+    assert res["ok"] is False and res["error"]["code"] == "WORKER_CRASHED"
+    assert not out_dir.exists() or not any(out_dir.iterdir())
+
+
+def test_failed_source_task_keeps_other_files(tmp_path):
+    from kana_engine.core.limits import Limits
+    from kana_engine.lab.runner import run_task
+
+    keep = tmp_path / "items" / "x" / "keep.png"
+    keep.parent.mkdir(parents=True)
+    keep.write_bytes(b"x")
+    res = run_task(
+        {"kind": "source", "limits": Limits().model_dump()},
+        tmp_path / "tasks" / "x",
+        "source",
+        Limits(),
+        python="/bin/false",
+    )
+    assert res["ok"] is False and keep.exists()
