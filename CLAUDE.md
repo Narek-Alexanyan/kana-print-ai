@@ -24,7 +24,7 @@ KANA Print AI prepares customer artwork for DTF printing at KANA (Armenia). It r
 ## Domain terms (do not confuse)
 
 - **Contract / choke / "shrink" the white:** Photoshop *Select → Modify → Contract* by 1 or 2 px before making W1.
-  - In code: `prepress.white_from_alpha(alpha, r)`; CLI `--choke-px`.
+  - In code: `prepress.white_from_alpha(alpha, r)`; CLI `--choke-px` (required for `tiff make`, never assumed).
   - It is per job and affects W1 only.
 - **Compression:** LZW/ZIP *file* compression of the TIFF. It is unrelated to Contract.
 - **W1:** the spot channel for white ink. It is stored inverted (0 = full ink). Its name and case come from the printer profile and are never normalised (`W1` ≠ `w1`).
