@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import platform
+import shutil
 import signal
 import subprocess
 import sys
@@ -103,10 +104,18 @@ def _run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str
     }
 
 
+def _discard_outputs(out_dir: Path) -> None:
+    """A failed pipeline task must leave no files (partial output, thumbnails), whatever killed it."""
+    if out_dir.is_dir():
+        shutil.rmtree(out_dir)
+
+
 def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str = sys.executable) -> dict:
     """Run one task in a capped subprocess and log its outcome."""
     t0 = time.monotonic()
     res = _run_task(task, task_dir, name, limits, python)
+    if not res["ok"] and task.get("kind") == "pipeline":
+        _discard_outputs(Path(task["out_dir"]))
     f = fields(task=f"{task_dir.name}/{name}", ok=res["ok"], wall_s=round(time.monotonic() - t0, 2))
     if res["ok"]:
         log.info("task finished", extra=f)
