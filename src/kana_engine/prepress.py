@@ -11,7 +11,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from .imageops import MM_PER_INCH
+from kana_engine.core.imageops import MM_PER_INCH
 
 
 def disk(radius_px: int) -> np.ndarray:

@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kana_engine import imageops as io
 from kana_engine import qa
-from kana_engine.colour import ciede2000
+from kana_engine.core import imageops as io
+from kana_engine.core.colour import ciede2000
 
 from .conftest import write_png
 
@@ -39,7 +39,7 @@ def test_identical_images_score_perfectly():
 
 
 def test_changed_letter_lowers_edge_f1():
-    from kana_engine.fixtures import _text_mask
+    from kana_engine.lab.fixtures import _text_mask
 
     def chart(text):
         m = _text_mask(text, 40)

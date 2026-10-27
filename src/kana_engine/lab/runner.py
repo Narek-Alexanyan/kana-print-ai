@@ -13,12 +13,12 @@ from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 
-from . import __version__
-from .errors import SKIP_CODES, ErrorCode, KanaError
-from .limits import Limits
-from .manifest import Item, load_manifest, resolve
-from .pipelines import PIPELINES
-from .schema import ErrorInfo, ItemResult, PipelineResult, RunResult, SourceRecord, TargetRecord
+from kana_engine import __version__
+from kana_engine.core.errors import SKIP_CODES, ErrorCode, KanaError
+from kana_engine.core.limits import Limits
+from kana_engine.lab.manifest import Item, load_manifest, resolve
+from kana_engine.lab.pipelines import PIPELINES
+from kana_engine.lab.schema import ErrorInfo, ItemResult, PipelineResult, RunResult, SourceRecord, TargetRecord
 
 
 def environment() -> dict[str, str]:
@@ -57,7 +57,7 @@ def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str 
     rpath.unlink(missing_ok=True)
     try:
         proc = subprocess.run(
-            [python, "-m", "kana_engine.worker", str(tpath), str(rpath)],
+            [python, "-m", "kana_engine.lab.worker", str(tpath), str(rpath)],
             env=_worker_env(limits), capture_output=True, text=True, timeout=limits.timeout_s,
         )
     except subprocess.TimeoutExpired:
@@ -68,7 +68,7 @@ def run_task(task: dict, task_dir: Path, name: str, limits: Limits, python: str 
     rc = proc.returncode
     sig = f" (signal {signal.Signals(-rc).name})" if rc < 0 else ""
     tail = (proc.stderr or "")[-1500:]
-    from .worker import is_memory_message
+    from kana_engine.lab.worker import is_memory_message
 
     code = ErrorCode.MEMORY_LIMIT if is_memory_message(tail) else ErrorCode.WORKER_CRASHED
     hint = ""
@@ -147,7 +147,7 @@ def run(manifest_path: Path, pipelines: list[str], out_root: Path, limits: Limit
         manifest_sha256=msha, pipelines=pipelines, limits=limits, environment=environment(), items=items,
     )
     (run_dir / "results.json").write_text(result.model_dump_json(indent=2))
-    from .report import write_report
+    from kana_engine.lab.report import write_report
 
     write_report(result, run_dir / "report.html")
     return result, run_dir

@@ -5,8 +5,8 @@ from __future__ import annotations
 from html import escape
 from pathlib import Path
 
-from .pipelines import PIPELINES
-from .schema import ItemResult, PipelineResult, RunResult
+from kana_engine.lab.pipelines import PIPELINES
+from kana_engine.lab.schema import ItemResult, PipelineResult, RunResult
 
 METRICS = [
     ("ssim", "SSIM", 3), ("psnr_db", "PSNR dB", 1), ("edge_f1", "Edge F1", 3),

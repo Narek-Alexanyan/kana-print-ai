@@ -8,12 +8,12 @@ from pathlib import Path
 import numpy as np
 import pyvips
 
-from . import imageops as io
-from .adapters import ADAPTERS, MODEL_WEIGHTS, require_adapter, weights_path
-from .errors import ErrorCode, KanaError
-from .ingest import load_srgb
-from .limits import Limits
-from .sr import runtime_versions, sr_runtime_available, upscale4x
+from kana_engine.adapters.realesrgan import runtime_versions, sr_runtime_available, upscale4x
+from kana_engine.adapters.registry import ADAPTERS, MODEL_WEIGHTS, require_adapter, weights_path
+from kana_engine.core import imageops as io
+from kana_engine.core.errors import ErrorCode, KanaError
+from kana_engine.core.ingest import load_srgb
+from kana_engine.core.limits import Limits
 
 
 @dataclass

@@ -18,8 +18,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
-from .. import __version__
-from . import resources as rs
+from kana_engine import __version__
+from kana_engine.tiff import resources as rs
 
 DEFAULT_RESOURCES = frozenset({1005, 1006, 1045, 1077, 1053, 1067})
 
@@ -103,7 +103,7 @@ def write_spot_tiff(path: Path, cmyk: np.ndarray, alpha: np.ndarray | None, spot
 
 def rgba_to_cmyk(rgba: np.ndarray, icc: bytes, intent: str = "relative", bpc: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """sRGB(A) -> CMYK ink in the given output profile, premultiplied by alpha like Photoshop's associated alpha."""
-    from ..imageops import from_numpy, to_numpy
+    from kana_engine.core.imageops import from_numpy, to_numpy
 
     if rgba.shape[2] == 3:
         rgba = np.dstack([rgba, np.full(rgba.shape[:2], 255, np.uint8)])

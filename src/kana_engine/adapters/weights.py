@@ -6,7 +6,7 @@ import hashlib
 import urllib.request
 from pathlib import Path
 
-from .adapters import MODEL_WEIGHTS, weights_path
+from kana_engine.adapters.registry import MODEL_WEIGHTS, weights_path
 
 
 def status(models_dir: Path) -> dict[str, str]:

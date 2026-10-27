@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
-from ..prepress import estimate_choke
-from . import resources as rs
+from kana_engine.prepress import estimate_choke
+from kana_engine.tiff import resources as rs
 
 COLOR_SAMPLES = {0: ["Gray"], 1: ["Gray"], 2: ["R", "G", "B"], 5: ["C", "M", "Y", "K"]}
 EXTRA_SAMPLE_KIND = {0: "unspecified", 1: "associated alpha", 2: "unassociated alpha"}

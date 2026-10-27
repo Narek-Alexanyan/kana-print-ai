@@ -9,12 +9,12 @@ import jsonschema
 import pytest
 
 from kana_engine.cli import main
-from kana_engine.limits import Limits
-from kana_engine.runner import run
+from kana_engine.core.limits import Limits
+from kana_engine.lab.runner import run
 
 from .conftest import write_bomb_png, write_manifest
 
-SCHEMA = Path(__file__).resolve().parents[1] / "src/kana_engine/schemas/results.schema.json"
+SCHEMA = Path(__file__).resolve().parents[1] / "src/kana_engine/lab/schemas/results.schema.json"
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +39,7 @@ def test_results_validate_against_committed_schema(e2e):
 
 
 def test_committed_schema_is_current():
-    from kana_engine.schema import RunResult
+    from kana_engine.lab.schema import RunResult
 
     assert json.loads(SCHEMA.read_text()) == RunResult.model_json_schema()
 

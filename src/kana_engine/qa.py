@@ -13,8 +13,8 @@ import cv2
 import numpy as np
 import pyvips
 
-from . import imageops as io
-from .colour import ciede2000, srgb_to_lab
+from kana_engine.core import imageops as io
+from kana_engine.core.colour import ciede2000, srgb_to_lab
 
 COMPARE_MAX_PIXELS = 8_000_000   # fidelity metrics run at source scale, capped for memory
 ALPHA_HEALTH_MAX_PIXELS = 50_000_000
@@ -81,7 +81,7 @@ def compare_size(w: int, h: int) -> tuple[int, int]:
 
 def load_compare_pair(src: Path, out: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     """Source and output as RGBA uint8 at the same (source-scale) size."""
-    from .ingest import load_srgb
+    from kana_engine.core.ingest import load_srgb
 
     s_img, _ = load_srgb(src)
     cw, ch = compare_size(s_img.width, s_img.height)
@@ -201,7 +201,7 @@ def pick_detail_center(rgba: np.ndarray) -> tuple[float, float]:
 def detail_crops(src: Path, out: Path, center: tuple[float, float], src_out: Path, out_out: Path,
                  size: int = 384) -> None:
     """Same region: output at 100 %, and the source pixels enlarged (nearest) to the same size."""
-    from .ingest import load_srgb
+    from kana_engine.core.ingest import load_srgb
 
     o = _open_seq(out)
     cs = min(size, o.width, o.height)

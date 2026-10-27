@@ -12,9 +12,9 @@ from pathlib import Path
 import numpy as np
 import pyvips
 
-from .. import imageops as io
-from ..prepress import white_from_alpha
-from .encoder import SpotChannel, rgba_to_cmyk, write_spot_tiff
+from kana_engine.core import imageops as io
+from kana_engine.prepress import white_from_alpha
+from kana_engine.tiff.encoder import SpotChannel, rgba_to_cmyk, write_spot_tiff
 
 CORNERS = {  # label: (RGB, position)
     "TL": ((0, 160, 230), "top-left"),

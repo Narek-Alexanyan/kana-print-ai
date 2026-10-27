@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .limits import Limits
+from kana_engine.core.limits import Limits
 
 SCHEMA_VERSION = 1
 

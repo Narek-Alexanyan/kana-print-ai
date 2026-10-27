@@ -1,4 +1,4 @@
-"""Isolated task runner: `python -m kana_engine.worker task.json result.json`.
+"""Isolated task runner: `python -m kana_engine.lab.worker task.json result.json`.
 
 One task per process. The address-space limit is applied *before* heavy imports, so a runaway decode
 or model fails this task only. A result file is always written unless the process is killed outright.
@@ -13,7 +13,6 @@ import sys
 import time
 import traceback
 from pathlib import Path
-
 
 MEMORY_HINTS = ("out of memory", "unable to allocate", "cannot allocate", "failed to map segment", "memoryerror")
 
@@ -39,9 +38,9 @@ def _apply_limits(mem_mb: int) -> None:
 
 
 def _handle(task: dict) -> dict:
-    from .errors import ErrorCode, KanaError
-    from .ingest import configure_vips
-    from .limits import Limits
+    from kana_engine.core.errors import ErrorCode, KanaError
+    from kana_engine.core.ingest import configure_vips
+    from kana_engine.core.limits import Limits
 
     limits = Limits.model_validate(task["limits"])
     configure_vips(limits.threads)
@@ -53,9 +52,9 @@ def _handle(task: dict) -> dict:
 
 
 def _source_task(task: dict, limits) -> dict:
-    from . import imageops as io
-    from . import qa
-    from .ingest import inspect_source, load_srgb
+    from kana_engine import qa
+    from kana_engine.core import imageops as io
+    from kana_engine.core.ingest import inspect_source, load_srgb
 
     src = Path(task["src"])
     info = inspect_source(src, limits)
@@ -76,11 +75,11 @@ def _source_task(task: dict, limits) -> dict:
 
 
 def _pipeline_task(task: dict, limits) -> dict:
-    from . import imageops as io
-    from . import qa
-    from .errors import ErrorCode, KanaError
-    from .ingest import sha256_file
-    from .pipelines import RUNNERS
+    from kana_engine import qa
+    from kana_engine.core import imageops as io
+    from kana_engine.core.errors import ErrorCode, KanaError
+    from kana_engine.core.ingest import sha256_file
+    from kana_engine.lab.pipelines import RUNNERS
 
     src, out_dir = Path(task["src"]), Path(task["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -142,7 +141,7 @@ def main(argv: list[str]) -> int:
         result = {"ok": False, "error": {"code": "MEMORY_LIMIT", "stage": "", "details": {"detail": str(e)[:300]},
                                          "message": f"exceeded {task['limits']['mem_limit_mb']} MB address-space cap"}}
     except BaseException as e:  # noqa: BLE001  (worker must always report)
-        from .errors import KanaError
+        from kana_engine.core.errors import KanaError
 
         if isinstance(e, KanaError):
             err = e.to_dict()

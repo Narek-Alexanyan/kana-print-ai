@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kana_engine.adapters import weights_path
-from kana_engine.sr import sr_runtime_available, upscale4x
+from kana_engine.adapters.realesrgan import sr_runtime_available, upscale4x
+from kana_engine.adapters.registry import weights_path
 
 from .conftest import MODELS_DIR
 

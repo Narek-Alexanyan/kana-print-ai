@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kana_engine.errors import ErrorCode, KanaError
-from kana_engine.ingest import inspect_source, load_srgb
-from kana_engine.limits import Limits
+from kana_engine.core.errors import ErrorCode, KanaError
+from kana_engine.core.ingest import inspect_source, load_srgb
+from kana_engine.core.limits import Limits
 
 from .conftest import write_bomb_png, write_png
 

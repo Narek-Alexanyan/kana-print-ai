@@ -7,14 +7,14 @@ import json
 import sys
 from pathlib import Path
 
-from .errors import KanaError
-from .limits import Limits
+from kana_engine.core.errors import KanaError
+from kana_engine.core.limits import Limits
 
 DEFAULT_MODELS = Path("models")
 
 
 def _cmd_run(a: argparse.Namespace) -> int:
-    from .runner import run
+    from kana_engine.lab.runner import run
 
     d = Limits()
     limits = Limits(
@@ -48,19 +48,19 @@ def _cmd_run(a: argparse.Namespace) -> int:
 
 
 def _cmd_fixtures(a: argparse.Namespace) -> int:
-    from .fixtures import make_fixtures
+    from kana_engine.lab.fixtures import make_fixtures
 
     print(f"manifest: {make_fixtures(Path(a.out))}")
     return 0
 
 
 def _cmd_models(a: argparse.Namespace) -> int:
-    from . import models_store
-    from .adapters import MODEL_WEIGHTS
+    from kana_engine.adapters import weights
+    from kana_engine.adapters.registry import MODEL_WEIGHTS
 
     md = Path(a.models_dir)
     if a.action == "list":
-        for k, st in models_store.status(md).items():
+        for k, st in weights.status(md).items():
             w = MODEL_WEIGHTS[k]
             print(f"{k:28} {st:8} {w.size_bytes / 1e6:6.1f} MB  {w.url}")
         return 0
@@ -69,19 +69,19 @@ def _cmd_models(a: argparse.Namespace) -> int:
         if k not in MODEL_WEIGHTS:
             print(f"unknown model {k}; choose from {', '.join(MODEL_WEIGHTS)}", file=sys.stderr)
             return 2
-        print(f"{k}: {models_store.fetch(md, k)} (sha256 verified)")
+        print(f"{k}: {weights.fetch(md, k)} (sha256 verified)")
     return 0
 
 
 def _cmd_doctor(a: argparse.Namespace) -> int:
-    from . import models_store
-    from .runner import environment
-    from .sr import sr_runtime_available
+    from kana_engine.adapters import weights
+    from kana_engine.adapters.realesrgan import sr_runtime_available
+    from kana_engine.lab.runner import environment
 
     for k, v in environment().items():
         print(f"{k:24} {v}")
     print(f"{'sr runtime':24} {'available' if sr_runtime_available() else 'missing (pip install -e .[sr])'}")
-    for k, st in models_store.status(Path(a.models_dir)).items():
+    for k, st in weights.status(Path(a.models_dir)).items():
         print(f"{'weights ' + k:24} {st}")
     try:
         import pyvips
@@ -94,7 +94,7 @@ def _cmd_doctor(a: argparse.Namespace) -> int:
 
 
 def _cmd_schema(a: argparse.Namespace) -> int:
-    from .schema import RunResult
+    from kana_engine.lab.schema import RunResult
 
     text = json.dumps(RunResult.model_json_schema(), indent=2) + "\n"
     if a.out:
@@ -105,8 +105,8 @@ def _cmd_schema(a: argparse.Namespace) -> int:
 
 
 def _cmd_tiff(a: argparse.Namespace) -> int:
-    from .tiff.compare import compare
-    from .tiff.inspect import inspect
+    from kana_engine.tiff.compare import compare
+    from kana_engine.tiff.inspect import inspect
 
     if a.action == "inspect":
         rep = inspect(Path(a.file))
@@ -116,7 +116,7 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
         _print_tiff_summary(rep)
         return 0
     if a.action == "compare":
-        from .tiff.compare import equivalent
+        from kana_engine.tiff.compare import equivalent
 
         diffs = compare(inspect(Path(a.file)), inspect(Path(a.other)))
         for d in diffs:
@@ -125,7 +125,7 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
         print("structurally equivalent" if ok else "NOT equivalent")
         return 0 if ok else 1
     if a.action == "matrix":
-        from .tiff.matrix import build_matrix
+        from kana_engine.tiff.matrix import build_matrix
 
         only = [v.strip() for v in a.only.split(",")] if a.only else None
         rows = build_matrix(Path(a.file), Path(a.out), crop_mm=a.crop_mm, pad_mm=a.pad_mm, only=only)
@@ -136,8 +136,8 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
         print(f"\nfiles + maintop_checklist.csv + README.txt in {a.out}")
         return 0
     if a.action == "edgetest":
-        from .tiff.diagnostics import edge_test
-        from .tiff.make import icc_from_tiff
+        from kana_engine.tiff.diagnostics import edge_test
+        from kana_engine.tiff.make import icc_from_tiff
 
         if not a.icc_from or not a.out:
             print("edgetest needs --icc-from REFERENCE.tif --out FOLDER (the positional file is ignored)", file=sys.stderr)
@@ -146,7 +146,7 @@ def _cmd_tiff(a: argparse.Namespace) -> int:
             print(p)
         return 0
     if a.action == "make":
-        from .tiff.make import icc_from_tiff, make_spot_tiff
+        from kana_engine.tiff.make import icc_from_tiff, make_spot_tiff
 
         if not a.icc_from or a.width_mm is None or not a.out:
             print("make needs --icc-from REFERENCE.tif --width-mm N --out FILE.tif", file=sys.stderr)

@@ -13,11 +13,11 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
-from ..prepress import white_from_alpha
-from . import resources as rs
-from .compare import compare
-from .encoder import DEFAULT_RESOURCES, EncoderOptions, SpotChannel, write_spot_tiff
-from .inspect import inspect
+from kana_engine.prepress import white_from_alpha
+from kana_engine.tiff import resources as rs
+from kana_engine.tiff.compare import compare
+from kana_engine.tiff.encoder import DEFAULT_RESOURCES, EncoderOptions, SpotChannel, write_spot_tiff
+from kana_engine.tiff.inspect import inspect
 
 VARIANTS: list[tuple[str, str, dict]] = [
     # id, what changes vs Photoshop, encoder option overrides (+ special keys handled below)

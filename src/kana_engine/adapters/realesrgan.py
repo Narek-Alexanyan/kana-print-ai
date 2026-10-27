@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .errors import ErrorCode, KanaError
+from kana_engine.core.errors import ErrorCode, KanaError
 
 
 def sr_runtime_available() -> bool:

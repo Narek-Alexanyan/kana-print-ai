@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import pyvips
 import pytest
+import pyvips
 
-from kana_engine.limits import Limits
-from kana_engine.runner import run
+from kana_engine.core.limits import Limits
+from kana_engine.lab.runner import run
 
 from .conftest import write_manifest
 
@@ -44,7 +44,7 @@ def test_memory_cap_fails_task_cleanly(tmp_path, big_png):
 
 
 def test_memory_messages_are_classified():
-    from kana_engine.worker import is_memory_message
+    from kana_engine.lab.worker import is_memory_message
 
     assert is_memory_message("Unable to allocate 91.6 MiB for an array")
     assert is_memory_message("cv2.abi3.so: failed to map segment from shared object")

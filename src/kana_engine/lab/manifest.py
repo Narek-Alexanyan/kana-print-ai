@@ -9,7 +9,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
-from .errors import ErrorCode, KanaError
+from kana_engine.core.errors import ErrorCode, KanaError
 
 ItemClass = Literal["C1", "C2", "C3", "C4", "C5", "X"]
 Consent = Literal["local_only", "hosted_ok", "synthetic"]

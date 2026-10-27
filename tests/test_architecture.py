@@ -1,0 +1,61 @@
+"""Module boundaries (docs/ARCHITECTURE.md §2). Parsed statically, so a forbidden import fails even if unused."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+PKG = Path(__file__).resolve().parents[1] / "src" / "kana_engine"
+
+# area -> areas it must never import
+FORBIDDEN = {
+    "core": {"adapters", "prepress", "qa", "tiff", "lab", "cli"},
+    "adapters": {"prepress", "qa", "tiff", "lab", "cli"},
+    "prepress": {"adapters", "qa", "tiff", "lab", "cli"},
+    "qa": {"adapters", "prepress", "tiff", "lab", "cli"},
+    "tiff": {"adapters", "qa", "lab", "cli"},
+    "lab": {"cli"},
+}
+
+
+def _area(path: Path) -> str:
+    rel = path.relative_to(PKG)
+    return rel.parts[0].removesuffix(".py") if len(rel.parts) > 1 or rel.stem != "__init__" else "root"
+
+
+def _imported_areas(path: Path) -> set[str]:
+    areas = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = []
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                raise AssertionError(f"{path.relative_to(PKG)}: use absolute kana_engine imports")
+            names = [node.module or ""] + [f"{node.module}.{a.name}" for a in node.names]
+        elif isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        for n in names:
+            parts = n.split(".")
+            if parts[0] == "kana_engine" and len(parts) > 1:
+                areas.add(parts[1])
+    return areas
+
+
+def test_import_boundaries():
+    violations = []
+    for path in PKG.rglob("*.py"):
+        area = _area(path)
+        bad = _imported_areas(path) & FORBIDDEN.get(area, set())
+        if bad:
+            violations.append(f"{path.relative_to(PKG)} ({area}) imports {sorted(bad)}")
+    assert not violations, "\n".join(violations)
+
+
+def test_engine_imports_without_lab_or_torch():
+    """The product path (what a future SaaS worker uses) must not need the lab or torch."""
+    import subprocess
+    import sys
+
+    code = ("import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa; "
+            "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
+            "assert not bad, bad")
+    subprocess.run([sys.executable, "-c", code], check=True)

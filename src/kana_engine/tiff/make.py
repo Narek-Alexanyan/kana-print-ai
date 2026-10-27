@@ -6,11 +6,11 @@ from pathlib import Path
 
 import tifffile
 
-from .. import imageops as io
-from ..ingest import configure_vips, inspect_source, load_srgb
-from ..limits import Limits
-from ..prepress import white_from_alpha
-from .encoder import EncoderOptions, SpotChannel, rgba_to_cmyk, write_spot_tiff
+from kana_engine.core import imageops as io
+from kana_engine.core.ingest import configure_vips, inspect_source, load_srgb
+from kana_engine.core.limits import Limits
+from kana_engine.prepress import white_from_alpha
+from kana_engine.tiff.encoder import EncoderOptions, SpotChannel, rgba_to_cmyk, write_spot_tiff
 
 
 def icc_from_tiff(path: Path) -> bytes:

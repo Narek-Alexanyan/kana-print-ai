@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pyvips
 
-from .errors import ErrorCode, KanaError
-from .limits import Limits
+from kana_engine.core.errors import ErrorCode, KanaError
+from kana_engine.core.limits import Limits
 
 _MAGIC = [
     (b"\x89PNG\r\n\x1a\n", "png"),

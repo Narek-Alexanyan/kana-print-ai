@@ -30,7 +30,7 @@ kana-lab = "kana_engine.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-kana_engine = ["schemas/*.json"]
+kana_engine = ["lab/schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

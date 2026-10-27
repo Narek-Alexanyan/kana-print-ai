@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pyvips
 
-from kana_engine import imageops as io
-from kana_engine.ingest import sha256_file
+from kana_engine.core import imageops as io
+from kana_engine.core.ingest import sha256_file
 
 
 def test_target_size_mm_to_px():

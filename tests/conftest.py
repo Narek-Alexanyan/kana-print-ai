@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from kana_engine.fixtures import make_fixtures
+from kana_engine.lab.fixtures import make_fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS_DIR = ROOT / "models"
@@ -33,7 +33,7 @@ def write_bomb_png(path: Path, w: int = 20000, h: int = 20000) -> Path:
 
 
 def write_png(path: Path, arr: np.ndarray, dpi: float = 72) -> Path:
-    from kana_engine import imageops as io
+    from kana_engine.core import imageops as io
 
     io.save_png(io.from_numpy(arr), path, dpi)
     return path

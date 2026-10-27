@@ -13,7 +13,7 @@ import numpy as np
 import pyvips
 import yaml
 
-from . import imageops as io
+from kana_engine.core import imageops as io
 
 FONT = "DejaVu Sans"  # covers Armenian, Cyrillic and Latin
 
