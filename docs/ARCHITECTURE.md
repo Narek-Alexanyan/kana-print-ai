@@ -37,9 +37,10 @@ src/kana_engine/
     colour.py       sRGB -> Lab, CIEDE2000
     log.py          structured logging (text or JSON lines on stderr)
   adapters/       third-party models, each registered with licence metadata
-    registry.py     AdapterInfo (licence, commercial_ok, runs, weights), require_adapter()
+    registry.py     AdapterInfo (role, licence, commercial_ok, runs, weights), require_adapter(id, role=…)
+    protocols.py    one interface per role: Upscaler, Matter, Vectorizer
     weights.py      download + SHA-256 verification of pinned weights
-    realesrgan.py   Real-ESRGAN inference (torch/spandrel, optional extra `sr`)
+    realesrgan.py   RealESRGAN (Upscaler): load() checks licence/runtime/weights; torch/spandrel, extra `sr`
   prepress.py     W1 from transparency = Photoshop "Contract by r px" (disk erosion, soft edges kept)
   qa.py           L1 technical checks, fidelity metrics, alpha health, detail crops
   tiff/           Photoshop-compatible spot-channel TIFF (Maintop W1 path)
@@ -77,7 +78,15 @@ isnet-anime, hosted fallback) · vectorize (vtracer) · reconstruct (opt-in, nev
 mm choke) · export (png, tiff_spot; later pdf, gang) · qa (L1, L2 findings) · report · profiles (printer/RIP YAML) · cost
 ```
 
-### Adapter contract (target for M4; today Real-ESRGAN is metadata in `registry.py` + a function in `realesrgan.py`)
+### Adapter contract
+
+**As built (T-401, #7):**
+- Every adapter has a registry entry with a `role` (`upscale | matte | vectorize`) and implements that role's protocol in `adapters/protocols.py`. Inference works on uint8 numpy arrays, with no file or network access.
+- A classmethod `load(...)` does `require_adapter(id, role=…)` (licence and role check), then checks runtime and weights. It raises `ADAPTER_UNAVAILABLE` (reported as `skipped`) when something is missing.
+- `version()` returns provenance (weights hash + runtime versions); results record the role.
+
+The broader contract below (cost estimate, hosted runs) is the target for M8:
+
 
 ```python
 class Adapter(Protocol):
