@@ -1,5 +1,7 @@
 # KANA Print AI — Audit of SPEC.md v0.2-draft
 
+> **Historical document (2026-10-26, before any code).** Current state: `ARCHITECTURE.md`, `ROADMAP.md`, `ADRS.md`. Findings S1-1 (PNG in Maintop) and the TIFF questions are tracked there.
+
 **Date:** 2026-10-26 · **Scope:** audit only, no product code · **Spec status:** unchanged (not modified)
 
 **Evidence tags** (from SPEC §15): `VERIFIED` (source + date in `docs/research/`), `USER-CONFIRMED WORKFLOW`, `ASSUMPTION`, `ESTIMATE`, `EXPERIMENT NEEDED`, `BLOCKER`.
@@ -11,7 +13,7 @@
 | `research/models_pricing.md` | Model licenses, hosted API prices, OCR, GPU hosting |
 | `research/payments_armenia.md` | Ameriabank vPOS, ArCa, Idram, Telcell, tax/consumer/privacy law, domain |
 | `research/memory_limits.md` | Measured RAM peaks, decompression bombs, libtiff CVEs, BigTIFF, queues |
-| `research/poc_w1.py`, `research/memtest.py` | Research scripts (not product code) |
+| `research/poc_w1.py`, `research/memtest.py` (moved to the repository root `research/` in R0) | Research scripts (not product code) |
 
 Prices and model availability change monthly. Re-check every price before you rely on it.
 
@@ -171,7 +173,7 @@ The spec's adapter abstraction is right. Also:
 - **Legal points that may force design changes** (confirm with an adviser):
   - Fiscal e-receipt (HDM) obligations for online card payments are ambiguous.
   - The EU-aligned consumer law in force since 2026-07-01 gives a 14-day withdrawal right for distance contracts.
-- *Correction:* see `ARCHITECTURE_PROPOSAL.md` §6. In short:
+- *Correction:* see `ARCHITECTURE.md` (formerly `ARCHITECTURE_PROPOSAL.md`) §6. In short:
   - Use one-stage payments that buy credits, not card pre-auth per image.
   - Credit holds are internal ledger entries.
   - Unused credits are refundable.

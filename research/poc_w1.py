@@ -1,3 +1,5 @@
+# ARCHIVED EXPERIMENT (2026-10-26). Proved tifffile can write a spot channel + Photoshop resources.
+# Superseded by src/kana_engine/tiff/encoder.py. Cited by docs/research/tiff_spot_maintop.md. Not imported anywhere.
 """PoC: RGB + one spot channel "W1" TIFF with Photoshop image resources (HYPOTHESIS layout; must be diffed vs a real Photoshop file)."""
 import struct, sys, numpy as np, tifffile
 

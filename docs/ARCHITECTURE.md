@@ -1,6 +1,9 @@
-# KANA Print AI — Architecture Proposal
+# KANA Print AI — Architecture
 
-**Date:** 2026-10-26 · **Status:** proposal for founder approval · Related: `AUDIT.md`, `ADRS.md`
+**Status:** living document; describes what is built and the agreed plan · **Last updated:** 2026-10-27 (R0)
+**Related:** `SPEC.md` (product), `ADRS.md` (decisions), `ROADMAP.md` (order), `BACKLOG.md` (tasks), `R0_ARCHITECTURE_AUDIT.md`
+
+> SPEC §14 deliverable mapping: `ARCHITECTURE.md` = this file; `DECISIONS.md` = `ADRS.md`; `TASKS.md` = `BACKLOG.md`.
 
 **Principle:** build the smallest thing that produces evidence, and grow it only when a measured need appears. The image engine is a Python library from day one, so every later stage (CLI → worker → web) reuses it unchanged.
 
@@ -19,25 +22,62 @@
 
 ## 2. Engine module boundaries (Python package `kana_engine`)
 
-Each module is a pure function or a small class over **file paths and plain data**. No web framework, DB or queue code lives inside the engine.
+Each module is a function or a small class over **file paths and plain data**. No web framework, DB or queue code lives inside the engine.
+
+### 2.1 As built (R0, 2026-10-27)
 
 ```text
-kana_engine/
-  ingest/        safe open: header sniff, size/pixel limits, decode via pyvips, ICC → sRGB, provenance hash
-  classify/      cheap heuristics first (colour count, edge density, alpha stats, text-region detector), labels: logo|text|flat|anime|photo|gradient
-  enhance/       adapters: lanczos (baseline), realesrgan, hat/dat, seedvr2 (opt-in), hosted (recraft/topaz/...)
-  matte/         adapters: keep-alpha, birefnet, isnet-anime, sam2 (click), hosted fallback; RGB decontamination
-  vectorize/     vtracer, potrace (flat art only; optional)
-  reconstruct/   generative adapters (opt-in): text-masked edit → re-composite; never writes text
-  prepress/      underbase W mask (from alpha, threshold/halftone policy), choke in mm (distance transform), presets
-  export/        png (sRGB RGBA + ICC), tiff_spot (tifffile: RGB|CMYK + named spot, tag 34377), [later: pdf, gang]
-  qa/            L1 technical checks, L2 fidelity metrics, findings → PASS/REVIEW/FAIL with reasons + heatmaps
-  report/        JSON results + static HTML before/after report
-  profiles/      YAML: printer/RIP profiles (spot name, polarity, compression, choke mm, preset params)
-  cost/          per-call cost record (provider, model@version, billed or estimated, currency)
+src/kana_engine/
+  cli.py          `kana-lab` entry point; the only composition root; logging setup and error → exit code
+  core/           shared kernel; imports nothing else from kana_engine
+    errors.py       ErrorCode + KanaError (every failure is machine-readable)
+    limits.py       resource limits (pydantic)
+    ingest.py       header-first size checks, safe decode via pyvips, sRGB conversion, hashing
+    imageops.py     resize, numpy <-> vips, premultiplied resampling, bleed, thumbnails
+    colour.py       sRGB -> Lab, CIEDE2000
+    log.py          structured logging (text or JSON lines on stderr)
+  adapters/       third-party models, each registered with licence metadata
+    registry.py     AdapterInfo (licence, commercial_ok, runs, weights), require_adapter()
+    weights.py      download + SHA-256 verification of pinned weights
+    realesrgan.py   Real-ESRGAN inference (torch/spandrel, optional extra `sr`)
+  prepress.py     W1 from transparency = Photoshop "Contract by r px" (disk erosion, soft edges kept)
+  qa.py           L1 technical checks, fidelity metrics, alpha health, detail crops
+  tiff/           Photoshop-compatible spot-channel TIFF (Maintop W1 path)
+    resources.py    8BIM resources 1005/1006/1045/1053/1067/1077 encode/decode
+    encoder.py      CMYK + associated alpha + spot channels; sRGB -> shop CMYK profile
+    inspect.py      read-only report of any TIFF (channels, spot type, polarity, choke)
+    compare.py      RIP-relevant structural signature and diff
+    make.py         product path: PNG/JPEG -> print size -> CMYK + transparency + W1
+    matrix.py       one-change-at-a-time test files for RIP experiments (gate G1)
+    diagnostics.py  edge-clipping test files
+  lab/            benchmark harness (not used by the product path)
+    manifest.py pipelines.py runner.py worker.py schema.py report.py fixtures.py schemas/
 ```
 
-### Adapter contract (all enhance/matte/reconstruct providers)
+**Import rules** (enforced by `tests/test_architecture.py`):
+- `core` imports nothing from the package.
+- `adapters`, `prepress`, `qa` and `tiff` use `core` (`tiff` may also use `prepress`), never `lab` or `cli`.
+- `lab` may use everything except `cli`.
+- Importing the product path (`tiff.make`, `prepress`, `qa`) does not load the lab or torch.
+
+**Product path today:** `kana-lab tiff make art.png --icc-from shop.tif --width-mm N --choke-px r --out job.tif`. This is Maintop-tested: G1 printing passed; see `docs/research/reference_tiff_kenzo.md`.
+
+**Growth rule:** a capability gets its own package only when it has code:
+- M4 adds matte/vectorize adapters under `adapters/`, with one role-typed protocol.
+- M6 turns `prepress.py` into `prepress/` (presets, mm-based choke, decontamination, swatch card).
+- M7 turns `qa.py` into `qa/` (OCR, findings).
+- Stage B adds an operator command (`process`).
+- Stage C adds a job-worker entry point that calls the same functions.
+
+### 2.2 Target capabilities (unchanged plan; added as milestones arrive)
+
+```text
+classify/ (heuristics → route plan) · enhance (lanczos, realesrgan, hat/dat, hosted opt-in) · matte (keep-alpha, birefnet,
+isnet-anime, hosted fallback) · vectorize (vtracer) · reconstruct (opt-in, never writes text) · prepress (W mask presets,
+mm choke) · export (png, tiff_spot; later pdf, gang) · qa (L1, L2 findings) · report · profiles (printer/RIP YAML) · cost
+```
+
+### Adapter contract (target for M4; today Real-ESRGAN is metadata in `registry.py` + a function in `realesrgan.py`)
 
 ```python
 class Adapter(Protocol):
@@ -115,6 +155,7 @@ Postgres ◄── jobs table ──► Python worker(s) (kana_engine; claims jo
   - Image work must be Python.
   - The **only interface** between them is a Postgres `jobs` table: `id`, `tenant_id`, `spec jsonb`, `status`, `attempt`, `result jsonb`, `idempotency_key unique`.
   - The worker reads its input by object key and writes outputs to keys under the tenant prefix.
+- **Frontend structure:** Feature-Sliced Design (`app / pages / widgets / features / entities / shared`, one-way imports), in a separate `web/` folder. FSD is applied to the TS frontend only, not to the Python engine (see `R0_ARCHITECTURE_AUDIT.md` §2).
 - **No Redis/BullMQ.** Postgres `SKIP LOCKED` covers tens of jobs per minute easily. Add a broker only when queue latency is measured as a problem.
 - **No NestJS** unless the API grows past ~20 endpoints or needs DI-heavy modules.
 - **Contracts:** the JSON Schema of `spec` and `result`, generated from the Python pydantic models and checked in CI on both sides. No OpenAPI client generation is needed for one internal interface.

@@ -1,0 +1,30 @@
+name: Bug
+description: Something produced a wrong file, wrong print, crash or wrong report
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened vs what was expected
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: Command and inputs to reproduce
+      description: Exact `kana-lab …` command. Describe customer files; do NOT attach customer artwork or reference TIFFs.
+    validations: { required: true }
+  - type: textarea
+    id: output
+    attributes:
+      label: Output / error (`-vv --log-json` helps)
+      render: text
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [tiff / W1 export, prepress, adapters / models, lab / benchmark, qa, cli, other]
+  - type: dropdown
+    id: print_impact
+    attributes:
+      label: Did it affect a real print?
+      options: ["No", "Yes - wasted film/garment", "Unknown"]

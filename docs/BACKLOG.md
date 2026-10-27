@@ -1,0 +1,129 @@
+# KANA Print AI — Technical Backlog
+
+**Last updated:** 2026-10-27 · **Order:** `ROADMAP.md` · **Format:** each card becomes one GitHub Issue (template `.github/ISSUE_TEMPLATE/feature_task.yml`). Once the repository exists, **Issues own the status**; this file keeps the card text.
+
+## Definition of Done (applies to every card)
+
+1. Acceptance criteria met and demonstrated (command output or test).
+2. Automated tests added; `uv run pytest`, `ruff check`, `ruff format --check`, `mypy` and the tracked-file guard pass locally and in CI.
+3. No customer images, reference TIFFs, weights or secrets committed; no paid API call made.
+4. Every new third-party model or library has a licence record (`adapters/registry.py` or `pyproject.toml` comment) with `commercial_ok` checked against `docs/research/models_pricing.md`.
+5. The TIFF/W1 regression tests (`test_tiff.py`, `test_choke.py`, `test_golden_tiff.py`) still pass.
+6. Docs updated where behaviour or decisions changed (README command table, ARCHITECTURE as-built, ADR if a decision was made).
+7. Merged through a PR with the template filled in.
+
+---
+
+## Open items outside milestones
+
+### T-G1 — Close gate G1: formal side-by-side print (founder)
+- **Goal / value:** turns "printing passed" into the formal "Maintop-tested" label for the TIFF export.
+- **Scope:** print `dataset/maintop_test/A_white_only_10x6cm/v00_mirror.tif` next to the Photoshop original `Kenzo dem 10x6 3 hat.tif` (both 10×6 cm), transfer to a black garment, and have 2 people compare white coverage and position.
+- **Acceptance:** "no visible difference" from both raters, recorded in `docs/research/reference_tiff_kenzo.md` (G1 table); Maintop version and printer model recorded (QUESTIONS Q5).
+- **Dependencies:** none. **Owner:** founder; Claude records the result.
+
+### T-R01 — Create GitHub Issues and labels from this backlog
+- **Goal:** one tracker for task status once the private repository exists.
+- **Scope:** labels `milestone:M4`… (and similar), `area:*`, `gate:*`, `needs-founder`; one Issue per open card; then link each Issue number here.
+- **Non-goals:** GitHub Projects boards (add only if the Issue list becomes hard to follow).
+- **Acceptance:** every open card has an Issue; this file links them.
+- **Dependencies:** R0 push (founder login + approval).
+
+### T-R02 — Proposal: make `--choke-px` required for `tiff make`
+- **Goal:** avoid silently printing with 1 px when the job needed 2 px.
+- **Scope:** **proposal only**. It changes CLI behaviour, so it needs founder approval. If approved, a missing `--choke-px` becomes an error listing 1 and 2 px.
+- **Acceptance:** founder decision recorded; if approved, a test proves that a missing value errors.
+
+---
+
+## M4 — Remaining local adapters and class routing
+
+**Milestone goal:** every local pipeline from BENCHMARK_PLAN §2 (P2 with matte, P3, P4) runs from `kana-lab run` with licence-checked, pinned, skip-if-missing adapters, so the G0 harness gate can be evaluated. The product path gains background removal for inputs without transparency.
+
+**Constraints for all M4 cards:**
+- Local CPU only.
+- Weights are pinned by SHA-256 and downloaded by `kana-lab models fetch`.
+- A missing runtime or missing weights → status `skipped` with a reason, never a crash.
+- No non-commercial weights (never rembg's default BRIA RMBG-2.0).
+
+### T-401 — Role-typed adapter protocol
+- **Goal / value:** one way to plug in upscalers, background removers and vectorizers, so M4/M8 adapters do not each invent their own call shape.
+- **Scope:**
+  - add a `role` field to `AdapterInfo` (`upscale | matte | vectorize`);
+  - add small `Protocol`s per role (`Upscaler.upscale(rgb) -> rgb`, `Matter.matte(rgb) -> alpha`, `Vectorizer.trace(rgba) -> svg`);
+  - move Real-ESRGAN behind `Upscaler` with **no output change**.
+- **Non-goals:** hosted adapters, cost accounting (M8), a plugin system or entry points.
+- **Requirements:** typed; `require_adapter` checks role and licence; skip semantics unchanged.
+- **Acceptance:** P2 output hashes on the M1 fixtures are identical before and after.
+- **Tests:** protocol conformance for each registered adapter; P2 determinism test; licence refusal per role.
+- **Dependencies:** none.
+
+### T-402 — BiRefNet background removal (matte) adapter
+- **Goal / value:** customer JPGs and PNGs without transparency can get an alpha automatically. That alpha is the selection W1 is contracted from.
+- **Scope:**
+  - BiRefNet General plus a soft-edge variant (Matting / HR-matting), weights from HF `ZhengPeng7/BiRefNet*` (MIT, verified 2026-10-26; re-check at implementation);
+  - CPU inference via onnxruntime or torch, whichever pins cleanly;
+  - tiling or the model's native resolution, with no downscaling of typography before masking;
+  - a matte step in P2 when the source has no alpha.
+- **Non-goals:**
+  - colour decontamination (M6);
+  - interactive selection (SAM);
+  - hosted fallback (M8).
+- **Requirements:** never auto-remove intentional black (C2 rule); peak memory within the 4 GB task cap at 20 MP; licence record.
+- **Acceptance:**
+  - on the C2 fixture, the near-black ring and stripes stay opaque;
+  - on a flat logo on white, the alpha IoU vs ground truth is ≥ 0.95 (the threshold is an ESTIMATE, set before running);
+  - the run is skipped cleanly without weights.
+- **Tests:** synthetic fixtures with known ground-truth alpha; memory test; skip test.
+- **Dependencies:** T-401.
+
+### T-403 — isnet-anime matte adapter
+- **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.
+- **Scope:** SkyTNT anime-segmentation `isnet-anime` (Apache-2.0), pinned ONNX weights; selected by the routing table for C4.
+- **Non-goals:** character-only extraction tuning; props/effects recovery.
+- **Acceptance:** runs on the C4 fixture inside the memory cap; recorded in provenance; skipped cleanly without weights.
+- **Tests:** shape/dtype/range contract; skip test; licence record test.
+- **Dependencies:** T-401 (T-402 provides the shared matte step).
+
+### T-404 — Transformer upscaler (HAT or DAT) for P3
+- **Goal / value:** the fidelity comparison for ADR-02 (does a transformer beat Real-ESRGAN on text and line art?).
+- **Scope:** one of HAT / DAT (Apache-2.0), real-world-degradation weights, via spandrel if supported; tiled CPU inference; pipeline `p3`.
+- **Non-goals:** GPU or serverless execution; choosing a winner (that is G2).
+- **Requirements:** the 4× intermediate respects `max_output_pixels`; the tile seam test passes.
+- **Acceptance:** `kana-lab run --pipelines p0,p2,p3` completes on the fixtures; P3 is skipped cleanly without torch or weights.
+- **Tests:** tiling seam test on a synthetic gradient; skip test; determinism.
+- **Dependencies:** T-401.
+
+### T-405 — VTracer vectorize pipeline (P4) for C1/C4
+- **Goal / value:** clean edges for flat logos where raster upscalers wobble.
+- **Scope:** VTracer (MIT) Python bindings; raster → SVG → render at target size with pyvips; pipeline `p4`, only for classes C1/C4 (others → `skipped: not applicable`).
+- **Non-goals:** Potrace (GPL, server-side decision later); SVG export to customers.
+- **Acceptance:** the C1 fixture renders at target size with alpha; the edge F1 is reported; the colour count is preserved within the palette ΔE limit (reported, not gating).
+- **Tests:** render-size test; not-applicable skip for C2/C3/C5.
+- **Dependencies:** T-401.
+
+### T-406 — Class routing table as data
+- **Goal / value:** which model runs for which input class becomes a reviewable, versioned table, not code branches.
+- **Scope:**
+  - move `SR_MODEL_BY_CLASS` and the new matte/vectorize choices into a small YAML/pydantic table;
+  - record the chosen route in `results.json` per item;
+  - validate the table at load (unknown adapter → error).
+- **Non-goals:** automatic class detection (`classify`, later).
+- **Acceptance:** changing the table changes the routing without code changes; the results schema is updated and validated.
+- **Tests:** table validation; route recorded; schema test.
+- **Dependencies:** T-401 … T-405 (can start in parallel with T-402).
+
+### T-407 — Product path: `tiff make --matte <adapter>` for inputs without transparency
+- **Goal / value:** a customer JPG → Maintop TIFF with W1 in one command (the daily KANA job).
+- **Scope:** an optional `--matte birefnet|isnet-anime` in `tiff make`. Without it, behaviour is unchanged (an input without alpha → W1 covers the whole rectangle, as today, with a warning).
+- **Non-goals:** automatic adapter choice; decontamination (M6).
+- **Requirements:**
+  - contraction (`--choke-px`) applies to the matte alpha exactly as today;
+  - CMYK and transparency come from the matte result;
+  - the golden structure is unchanged.
+- **Acceptance:**
+  - a synthetic JPG with a known background → TIFF whose transparency matches the ground truth (IoU ≥ 0.95, ESTIMATE);
+  - W1 = Contract(alpha, r);
+  - `test_golden_tiff.py` passes.
+- **Tests:** end-to-end synthetic; golden; skip/error when weights are missing (clear message, exit 2).
+- **Dependencies:** T-402.

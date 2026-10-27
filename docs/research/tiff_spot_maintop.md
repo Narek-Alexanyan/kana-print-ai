@@ -5,7 +5,7 @@ All URLs accessed 2026-10-26. Confidence tags:
 - **ANECDOTAL**: forum post, vendor blog or third-party reverse engineering.
 - **UNVERIFIED / HYPOTHESIS**: my inference, not confirmed.
 
-Downloaded sources are in `/tmp/claude-1000/-home-aram-Desktop-KANA-Print-AI/b9a4012c-a530-4466-96cd-c1b78a283e7c/scratchpad/dl/`. The local proof of concept is in `.../scratchpad/poc/`.
+Downloaded sources were kept in a temporary session folder and are not preserved; cite the URLs below. The proof of concept is `research/poc_w1.py` (superseded by `src/kana_engine/tiff/encoder.py`).
 
 ---
 
@@ -168,7 +168,7 @@ then N records of 13 bytes each (no padding byte):
 - `extratags` are dropped only if in `TAG_FILTERED`, which lists structural tags (256–339 subset, 400, 32997/8). **34377 is not filtered.**
 - Supports BigTIFF (`bigtiff=True`). LZW, Deflate and others need `imagecodecs`.
 
-**VERIFIED locally** (`scratchpad/poc/poc_w1.py`, tifffile 2026.10.15 + imagecodecs 2026.10.10): wrote RGB + 1 extra sample, ExtraSamples=(0,), 34377 = 68-byte blob (1006 + 1045 + 1077 kind=2), with none, LZW and Deflate compression. All read back byte-exact. Not yet validated in Photoshop or Maintop.
+**VERIFIED locally** (`research/poc_w1.py`, tifffile 2026.10.15 + imagecodecs 2026.10.10): wrote RGB + 1 extra sample, ExtraSamples=(0,), 34377 = 68-byte blob (1006 + 1045 + 1077 kind=2), with none, LZW and Deflate compression. All read back byte-exact. Not yet validated in Photoshop or Maintop.
 
 ### libtiff (C) — permissive libtiff license (https://gitlab.com/libtiff/libtiff/-/raw/master/LICENSE.md)
 

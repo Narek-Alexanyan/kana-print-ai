@@ -1,8 +1,9 @@
 # KANA Print AI — Architecture Decision Records
 
-**Date:** 2026-10-26 · Each ADR states its status, decision or recommendation, rationale, unknowns and the experiment that settles it.
+**Date:** 2026-10-26 · **Updated:** 2026-10-27 (ADR-03, ADR-04 status; ADR-13–15 added) · Each ADR states its status, decision or recommendation, rationale, unknowns and the experiment that settles it.
 
 Statuses:
+- **Accepted**: decided and in effect.
 - **Proposed**: recommended, awaiting founder approval.
 - **Open**: needs an experiment.
 - **Deferred**: not needed before the beta.
@@ -37,7 +38,8 @@ Statuses:
 - **Settled by:** the benchmark (G2) per input class. The choice may differ per class (e.g. anime_6B for flat art, Lanczos+sharpen for type).
 
 ### ADR-03 — Alpha, white-mask and choke policy
-- **Status:** Open
+- **Status:** Open (partly settled 2026-10-27)
+- **Settled so far:** KANA's current Photoshop rule is reproduced exactly. W1 = transparency contracted by a round element of **1 or 2 px at 300 DPI, chosen per job** (`--choke-px`), soft edges kept, white only. It is byte-identical to Photoshop's W1 in both references (`research/reference_tiff_kenzo.md`). The swatch card still decides presets for other content types.
 - **Decision (structure):**
   - Artwork alpha, RGB and the W mask are separate arrays.
   - W is derived from alpha with a preset: `threshold` (crisp-graphic), `halftone/dither` (soft-artwork) or `alpha-as-is` (only for RIPs that handle soft white).
@@ -47,7 +49,8 @@ Statuses:
 - **Settled by:** the printed swatch card (BENCHMARK_PLAN §5). The presets become numbers stored in the printer profile.
 
 ### ADR-04 — Photoshop-compatible spot TIFF (W1/w1) for Maintop
-- **Status:** Open — **BLOCKER for the "Maintop-ready" label**
+- **Status:** **Accepted** (2026-10-27): implemented in `kana_engine.tiff`. Photoshop recognises the spot channel and Maintop prints our files with correct CMYK and W1. The "Maintop-tested" label waits only for the formal G1.6 side-by-side comparison (ROADMAP, G1 status).
+- **As built:** CMYK + associated alpha + W1, `ExtraSamples (1, 0)`, uncompressed, little-endian, 300 DPI, shop ICC (FOGRA27 here). W1 is stored inverted (0 = full ink). Resources 1005/1006/1045/1077/1053/1067 are written; the Photoshop structure signature is pinned in `tests/golden/`.
 - **Decision (encoder approach):**
   - Use `tifffile` (BSD-3) to write contiguous RGB or CMYK + N spot samples.
   - Set `ExtraSamples = 0` (unspecified) for spot samples, matching the reference.
@@ -144,6 +147,32 @@ Statuses:
 - **Measured:** pyvips streaming 50 MP at 121 MB peak, vs Pillow + float32 at 1.94 GB.
 
 ---
+
+### ADR-13 — Repository and package structure
+- **Status:** Accepted (R0, 2026-10-27)
+- **Decision:**
+  - One Python distribution `kana-engine` (src layout), split into `core` / capability packages (`adapters`, `prepress`, `qa`, `tiff`) / `lab` / `cli`.
+  - One-way imports, enforced by a test.
+  - A capability gets a package only when it has code.
+  - Feature-Sliced Design is reserved for the future TS frontend.
+  - Experiments live in `research/`; superseded docs in `docs/archive/`.
+- **Rationale:** keeps the reusable engine (what a SaaS worker imports) free of benchmark infrastructure without adding layers that hold no code. See `R0_ARCHITECTURE_AUDIT.md`.
+
+### ADR-14 — Engineering workflow and tooling
+- **Status:** Accepted (R0, 2026-10-27)
+- **Decision:**
+  - `uv` + `uv.lock` for reproducible installs; Ruff (lint + format); mypy with the pydantic plugin; pytest.
+  - GitHub Actions on Python 3.12 and 3.14, with no secrets.
+  - A tracked-file guard blocks images, TIFF/PSD, weights, dataset/runs and secrets.
+  - Conventional Commits; one task = one branch = one squash-merged PR; no force-push or history rewriting.
+  - Stdlib logging with an optional JSON formatter.
+- **Rationale:** cheap, standard tools; CI must prove the TIFF/W1 behaviour without customer files (golden signature).
+
+### ADR-15 — No automatic transparent margins
+- **Status:** Accepted (founder, 2026-10-27)
+- **Decision:** exports do not add a transparent margin. `--pad-mm` exists only for test files and defaults to 0.
+- **Evidence:** the Maintop edge test (art touching all canvas edges vs a 5 mm margin) printed identically. The round-1 "missing top-right" was caused by a test crop.
+- **Revisit:** only if a print shows edge loss on another printer or profile.
 
 ## Required experiments (index)
 

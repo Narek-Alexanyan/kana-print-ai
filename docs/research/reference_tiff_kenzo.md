@@ -146,14 +146,14 @@ G1 PASS requires G1.3, G1.4 and G1.6 for the founder's normal configuration.
 |---|---|---|
 | G1.1 inspect | **Pass** | `tiff inspect` reports on both references; polarity determined (0 = full ink) from the reference pixels. No separate 100/75/50/25/0 % patch file was used |
 | G1.2 structure parity | **Pass** | `tiff compare` / v00: same tags and RIP-relevant resources; all 6 channels pixel-identical |
-| G1.3 Photoshop Channels panel | **Not reported** | Needs: open `A/v00_mirror.tif` in Photoshop (don't save it) and confirm the Channels panel shows a Spot channel named `W1`, same as the original |
-| G1.4 Maintop import | **Pass (implied)** | Files imported and printed with white. Not stated explicitly: whether the Maintop *preview* matched the Photoshop original |
+| G1.3 Photoshop Channels panel | **Pass** (founder, 2026-10-27) | Photoshop recognises the spot channel `W1` in our files |
+| G1.4 Maintop import | **Pass** | Files import and print with white recognised |
 | G1.5 ablations | **Partly known** | "Most files printed correctly", but the per-variant result (which of v01–v12 worked) was not recorded. Not required for PASS; it decides the minimal structure and whether LZW/ZIP *file compression* works in Maintop (smaller files on disk; unrelated to the W1 Contract) |
-| G1.6 side-by-side print | **Partly reported** | Ours printed with correct CMYK and W1 alignment. Not stated: (a) printed **next to the Photoshop original** of the same design, (b) transferred to a **black garment**, (c) judged by **2 raters** |
+| G1.6 side-by-side print | **Printing passed; formal comparison pending** | Ours printed with correct CMYK and W1 alignment; no edge clipping. Pending: (a) printed **next to the Photoshop original**, (b) transferred to a **black garment**, (c) judged by **2 raters** |
 | G1.7 transparent PNG import | **Not reported** | Decides AUDIT S1-1. Not a G1 pass condition |
 | Profile label | **Missing data** | Maintop version, printer model and profile (QUESTIONS Q5) are needed for the label "Maintop-tested (printer/profile X)" |
 
-**G1 is not closed yet:** G1.3 and part of G1.6 are unverified. The thresholds have not been changed.
+**G1 status (updated 2026-10-27):** Photoshop spot-channel recognition passed; Maintop printing passed. **Only the formal G1.6 side-by-side comparison (black garment, 2 raters) is pending.** The thresholds have not been changed.
 
 ## W1 Contract in the PNG/JPEG → TIFF path (verified 2026-10-27)
 

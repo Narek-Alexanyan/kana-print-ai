@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: No customer files, weights or secrets tracked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/check_tracked_files.py
+
+  lint:
+    name: Ruff + mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fonts for Armenian/Cyrillic test fixtures
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-dejavu-core fonts-noto-core
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # No `sr` extra and no weights in CI: the Real-ESRGAN test skips; reference-TIFF tests skip
+      # (tests/golden covers Photoshop parity). No secrets are used anywhere in this workflow.
+      - run: uv sync --locked --extra dev --python ${{ matrix.python }}
+      - run: uv run pytest -q

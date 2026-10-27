@@ -1,11 +1,30 @@
-# KANA Print AI — benchmark lab (M1)
+# KANA Print AI
 
-A local Python CLI that runs image pipelines over a dataset manifest and writes **machine-readable
-metrics (`results.json`)** plus an **HTML before/after report**. It needs no API keys and makes no paid calls.
+DTF print-preparation engine for KANA. It has two parts:
+- a **Photoshop/Maintop-compatible spot-channel TIFF** path (CMYK + transparency + `W1` white, with Photoshop's
+  "Contract 1–2 px");
+- a **benchmark lab** that compares enhancement pipelines with machine-readable metrics and an HTML report.
 
-Planning documents: `SPEC.md` (unchanged), `docs/AUDIT.md`, `docs/BENCHMARK_PLAN.md`, `docs/IMPLEMENTATION_PLAN.md`.
+It is local only: no API keys, no paid calls. A web app comes later and only after the gates in `docs/BENCHMARK_PLAN.md`.
+
+| Read | For |
+|---|---|
+| `SPEC.md` | product specification (canonical) |
+| `docs/ARCHITECTURE.md` | how it is built; module boundaries |
+| `docs/ROADMAP.md` · `docs/BACKLOG.md` | status, gates, next tasks |
+| `docs/ADRS.md` | decisions |
+| `docs/DEVELOPMENT.md` · `CLAUDE.md` | workflow, data protection, rules for AI agents |
 
 ## Install (Linux, Python ≥ 3.12)
+
+Locked (recommended; the same as CI):
+
+```bash
+uv sync --locked --extra dev                 # add --extra sr for Real-ESRGAN (torch CPU)
+uv run kana-lab doctor
+```
+
+With pip:
 
 ```bash
 cd "KANA Print AI"
@@ -45,12 +64,20 @@ Useful options for `run`:
 | `--threads` | 4 | Threads per task (libvips, torch, OpenCV) |
 | `--max-input-mp` / `--max-input-mb` | 60 / 256 | Source rejection limits, checked from the header before decoding |
 
-## Test
+Global options: `-v` (progress logs), `-vv` (debug), `--log-json` (JSON lines on stderr). Errors print one
+`error:` line and exit with code 2.
+
+## Test and lint
 
 ```bash
-.venv/bin/pytest -q                 # everything (~20 s; SR test runs only if weights are present)
+.venv/bin/pytest -q                 # everything (~25 s; SR test runs only if weights are present)
 .venv/bin/pytest -q -m "not slow"   # skip the 50 MP memory tests
+.venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
+python scripts/check_tracked_files.py
 ```
+
+Tests that use the founder's Photoshop references run only when `dataset/reference/` exists. CI uses the
+committed structure signature in `tests/golden/` instead.
 
 ## Photoshop spot-channel TIFF (W1) tools
 
@@ -71,10 +98,14 @@ Useful options for `run`:
 # RIP edge-clipping test: art touching all canvas edges vs the same art inside a 5 mm margin
 .venv/bin/kana-lab tiff edgetest --icc-from "dataset/reference/Kenzo hetev 33x35 3 hat.tif" --out out/F
 
-# Full Python path: PNG -> print size -> CMYK (profile taken from a reference) + transparency + W1
+# Full Python path: PNG -> print size -> CMYK (profile taken from a reference) + transparency + W1.
+# --choke-px = Photoshop Select > Modify > Contract (1 or 2 px at 300 DPI, per job; W1 only, soft edges kept).
 .venv/bin/kana-lab tiff make art.png --icc-from "dataset/reference/Kenzo hetev 33x35 3 hat.tif" \
     --width-mm 100 --choke-px 2 --out out.tif
 ```
+
+Status: Photoshop recognises the `W1` spot channel and Maintop prints these files with correct CMYK and white
+(gate G1: only the formal side-by-side comparison is pending; see `docs/ROADMAP.md`). No automatic margins are added (ADR-15).
 
 Findings behind these tools: `docs/research/reference_tiff_kenzo.md`.
 
@@ -82,7 +113,18 @@ Findings behind these tools: `docs/research/reference_tiff_kenzo.md`.
 
 Put images in `dataset/kana/` (git-ignored) with a `manifest.yaml` next to them. See `dataset/README.md`.
 
-## Output layout
+## Repository layout
+
+```text
+src/kana_engine/   core/ adapters/ prepress.py qa.py tiff/ lab/ cli.py   (see docs/ARCHITECTURE.md)
+tests/             unit + regression tests; tests/golden/ = Photoshop structure signature (no pixels)
+scripts/           repository checks (tracked-file guard)
+research/          archived experiments (not product code)
+docs/              architecture, decisions, roadmap, backlog, research write-ups, archive/
+dataset/ models/ runs/   local only, git-ignored (customer files, weights, outputs)
+```
+
+## Run output layout
 
 ```text
 runs/<run-id>/
@@ -93,7 +135,7 @@ runs/<run-id>/
   tasks/<item>/*.json     # exact task inputs and raw worker results, for debugging
 ```
 
-## What the QA status means (M1)
+## What the QA status means (lab)
 
 - **PASS / REVIEW / FAIL** comes only from Level-1 technical checks:
   - FAIL: wrong size, alpha lost, unreadable output, wrong pixel format.

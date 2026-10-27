@@ -1,7 +1,7 @@
 # KANA Print AI: memory, limits and queue research notes
 
 Date: 2026-10-26. Researcher: subagent for the architecture audit.
-Measurement script: `/tmp/claude-1000/-home-aram-Desktop-KANA-Print-AI/b9a4012c-a530-4466-96cd-c1b78a283e7c/scratchpad/research/memtest.py`.
+Measurement script: `research/memtest.py`.
 A small helper probe, `vips_probe.py`, sits in the same directory.
 
 ## 0. Environment (dev workstation)

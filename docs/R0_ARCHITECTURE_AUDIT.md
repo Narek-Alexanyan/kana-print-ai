@@ -178,13 +178,13 @@ kana-print-ai/
 
 ## 7. Implementation checklist
 
-- [ ] S0 git init, `.gitignore`, local snapshot commit
-- [ ] S1 dependency declaration, tooling config, `uv.lock`
-- [ ] S2 package restructuring with CLI compatibility
-- [ ] S3 Ruff/mypy clean
-- [ ] S4 structured logging
-- [ ] S5 golden TIFF signature, architecture test, tracked-file guard
-- [ ] S6 docs consolidation, CLAUDE.md, issue/PR templates, CI, Dependabot
+- [x] S0 git init, `.gitignore`, local snapshot commit
+- [x] S1 dependency declaration, tooling config, `uv.lock`
+- [x] S2 package restructuring with CLI compatibility
+- [x] S3 Ruff/mypy clean
+- [x] S4 structured logging
+- [x] S5 golden TIFF signature, architecture test, tracked-file guard
+- [x] S6 docs consolidation, CLAUDE.md, issue/PR templates, CI, Dependabot
 - [ ] S7 GitHub: `gh` installed → founder login → founder approves file list → private repo created and pushed → CI green
 - [ ] After S7: create the BACKLOG cards as GitHub Issues with labels
 

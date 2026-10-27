@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# RESEARCH SCRIPT (2026-10-26). Evidence for docs/research/memory_limits.md. Not imported anywhere.
 """KANA Print AI - memory/time micro-benchmarks for large-image processing.
 
 Each test runs in a fresh child process; the driver collects the child's peak RSS

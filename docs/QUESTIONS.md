@@ -1,5 +1,10 @@
 # KANA Print AI — Questions Requiring Founder Data
 
+**Status 2026-10-27:**
+- **Answered:** Q1 (two reference TIFFs + source PNGs), Q2 (CMYK, Coated FOGRA27), Q4 (Contract 1–2 px per job, white only, soft edge; see `research/reference_tiff_kenzo.md`).
+- **Partly answered:** Q5 (Maintop prints our W1 TIFFs; the Maintop version, printer model and PNG import are still needed).
+- **Open:** Q3, Q6–Q10.
+
 Only items that cannot be answered by research. None of them block the M1 harness. The blocking column says what each one gates.
 
 | # | Question / data needed | Why | Blocks |
