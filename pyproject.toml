@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kana-engine"
 version = "0.1.0"
-description = "KANA Print AI image engine and benchmark lab (M1)"
+description = "KANA Print AI image engine, Photoshop spot-channel TIFF tools and benchmark lab"
 requires-python = ">=3.12"
 dependencies = [
     "pyvips[binary]>=3.0",          # libvips (LGPL-2.1) bundled; pyvips MIT
@@ -13,13 +13,15 @@ dependencies = [
     "opencv-python-headless>=4.10", # Apache-2.0
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    "tifffile>=2025.1",             # BSD-3; spot-channel TIFF read/write
+    "imagecodecs>=2025.1",          # BSD-3; LZW/ZIP codecs used by tifffile
 ]
 
 [project.optional-dependencies]
 # Local super-resolution (Real-ESRGAN via spandrel). Install torch CPU wheels with:
 #   pip install -e ".[sr]" --extra-index-url https://download.pytorch.org/whl/cpu
 sr = ["torch>=2.4", "spandrel>=0.4"]
-dev = ["pytest>=8", "jsonschema>=4.22"]
+dev = ["pytest>=8", "jsonschema>=4.22", "ruff>=0.15", "mypy>=1.18", "types-PyYAML"]
 
 [project.scripts]
 kana-lab = "kana_engine.cli:main"
@@ -33,3 +35,39 @@ kana_engine = ["schemas/*.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: takes more than a few seconds", "sr: needs torch + Real-ESRGAN weights"]
+
+[tool.uv]
+# torch for the optional `sr` extra comes from the CPU-only index (no CUDA download).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PTH", "S"]
+ignore = [
+    "S101",    # assert is fine in tests and for internal invariants
+    "S603",    # subprocess without shell: the worker is our own module
+    "S310",    # urlopen: weight URLs are fixed constants with SHA-256 verification
+    "RUF001", "RUF002", "RUF003",  # Cyrillic/Armenian text is intentional
+    "PTH123",  # open() is fine
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PTH"]
+"research/**" = ["S", "PTH", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/kana_engine"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
