@@ -163,7 +163,7 @@ The founder's workflow is: select artwork pixels → Contract 1 or 2 px → new 
 
 `kana-lab tiff make` reproduces this automatically when it creates a new W1:
 - **Rule:** W1 = transparency contracted with a round (disk) element of radius r. Pixels outside the canvas count as unselected. This rule is byte-identical to Photoshop's W1 in both references (r = 1 and r = 2).
-- **Per-job setting:** `--choke-px N` (default 1; 1 px ≈ 0.085 mm, 2 px ≈ 0.17 mm at 300 DPI). A negative value is an error.
+- **Per-job setting:** `--choke-px N` is **required** for `tiff make` since 2026-10-27 (issue #6). 1 px ≈ 0.085 mm, 2 px ≈ 0.17 mm at 300 DPI; 0 = none. A negative value is an error.
 - **Affects only W1:** CMYK and transparency are byte-identical for 0, 1 and 2 px.
 - **Soft edges kept:** anti-aliased edges keep their intermediate values (no threshold). W1 never exceeds the transparency, and black artwork keeps full white underneath.
 - **Tests:** `tests/test_choke.py` (synthetic, end to end through `make_spot_tiff`):
