@@ -1,6 +1,6 @@
 # KANA Print AI — Roadmap
 
-**Last updated:** 2026-10-27 (after R0) · **Gates:** `BENCHMARK_PLAN.md` §7 · **Task cards:** `BACKLOG.md` · **History:** replaces `IMPLEMENTATION_PLAN.md` (2026-10-26), kept unchanged in `docs/archive/`.
+**Last updated:** 2026-10-29 (after T-402) · **Gates:** `BENCHMARK_PLAN.md` §7 · **Task cards:** `BACKLOG.md` · **History:** replaces `IMPLEMENTATION_PLAN.md` (2026-10-26), kept unchanged in `docs/archive/`.
 
 Order of work, status, and what each step depends on. Task-level detail lives in `BACKLOG.md` and, once the GitHub repository exists, in GitHub Issues.
 
@@ -13,8 +13,8 @@ Order of work, status, and what each step depends on. Task-level detail lives in
 | M3 | Spot TIFF encoder + RIP test matrix (`tiff make`, `matrix`, `edgetest`), W1 = Photoshop Contract 1–2 px | **Done** | byte-identical W1 vs Photoshop; `tests/test_choke.py`, `test_golden_tiff.py` |
 | E2 | Maintop experiment at the RIP PC (founder) | **Done** (rounds 1–2) | `reference_tiff_kenzo.md` §Maintop rounds |
 | **G1** | TIFF gate | **Pending one formal item** (see below) | — |
-| R0 | Repository foundation: git, CI, lock, restructure, docs | **Done locally**; GitHub push awaits founder login and approval | `R0_ARCHITECTURE_AUDIT.md` |
-| M4 | Remaining local adapters + class routing | **In progress**: T-401 merged; T-402 in review (BiRefNet, provisional 512 default) | `BACKLOG.md` T-401 … T-406 |
+| R0 | Repository foundation: git, CI, lock, restructure, docs | **Done**: private GitHub repo, CI on every PR, founder merges | `R0_ARCHITECTURE_AUDIT.md` |
+| M4 | Remaining local adapters + class routing | **In progress**: T-401 merged; T-402 merged as **experimental**, opt-in (BiRefNet, provisional 512 default; manual approval for every result; Issue #8 open). Open quality gaps: T-402b (#18), starting with a real-artwork review | `BACKLOG.md` T-401 … T-406 |
 | M5 | Dataset manifest with consent + 20 items | Blocked on founder data (QUESTIONS Q3) | — |
 | G0 | Harness gate | After M4 + M5 | — |
 | M6 | Prepress module: W presets, mm choke, decontamination, previews, swatch card | Planned | — |
