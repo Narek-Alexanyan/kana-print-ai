@@ -1,9 +1,18 @@
 # T-402 — BiRefNet background removal: measurements, decisions, limits
 
 **Status:** evidence for ADR-16 (Proposed) · **Date:** 2026-10-29 · **Issue:** #8
-**Scope:** opaque sources (JPG/PNG without transparency) in lab pipeline P2. **Not** production-ready: no real customer artwork has been tested and nothing has been printed. All results below come from synthetic images with exact ground-truth alpha.
+**Scope:** opaque sources (JPG/PNG without transparency) in lab pipeline P2, **only when requested** (`kana-lab run --matte`). **EXPERIMENTAL, not production-ready:**
+- every result needs manual approval (QA is always REVIEW);
+- no real customer artwork has been tested and nothing has been printed;
+- the C2 acceptance criterion is **open** at print size (§4.1, follow-up T-402b in `BACKLOG.md`).
+
+All results below come from synthetic images with exact ground-truth alpha.
 
 ## 1. Summary
+
+- **Opt-in:** without `--matte`, P2 is unchanged (output pixels identical to `main` on all five fixtures, §3.3).
+- **Manual approval always:** every result carries `MATTE_APPROVAL_REQUIRED`. The `MATTE_*` flags only say what to check first; no flag does not mean correct.
+- **Review files** are kept next to `output.png`: `matte_alpha.png`, `matte_preview_black.png`, `matte_preview_white.png`, `matte_review.json` (model, flags, pixel counts, alpha-mass change, timings, peak memory). The source file is only read; a test checks it byte for byte.
 
 - **Provisional default:** `birefnet-general-512`, the author's 512 px export. It is the only BiRefNet variant that runs under the 4 GB per-task cap.
 - `birefnet-general` (1024) is better on some cases and much worse on others. It needs about 8.2 GB, so it is a run option only.
@@ -44,19 +53,41 @@ The input size is fixed per model, so the image size does not matter here.
 - **Settings that did not help:** onnxruntime optimisation levels (disabled / basic / extended), memory arena on/off, memory pattern on/off, thread count (1/2/4), and the device allocator for initialisers.
 - **What did help:** turning off weight pre-packing saves about 0.25 GB on every model at the same speed. The adapter now does this.
 
-### 3.2 In the pipeline (default 4096 MB address-space cap per task)
+### 3.2 Time: model vs background-removal stage vs whole P2 (512 model, `--matte`, default limits)
 
-| Case | Result |
-|---|---|
-| 512 matte in the same process as torch/Real-ESRGAN | **fails** (`MEMORY_LIMIT`), although RSS was only 2.7 GB: torch reserves address space |
-| 512 matte as its own task, 20 MP image | ok: peak RSS 2.9 GB, about 10 s. Passes at a 3840 MB cap, fails at 3584 MB, so the **margin is 256–512 MB** |
-| P2 on C1/C2 fixtures, default limits | ok. P2 worker 0.97 / 1.23 GB, matte task 2.86 GB. 12 s / 71 s in total |
-| full 1024 P2 with a 10240 MB cap | ok, peak 8.2–8.3 GB |
-| full 1024 P2 with an 8192 MB cap | fails |
+Three different things are measured. They are recorded per item in `matte_review.json` → `timing`.
 
-Images above `Limits.max_matte_input_pixels` (20 MP) are matted on a copy scaled down to 20 MP, and the alpha is scaled back up with Lanczos.
+| Measure | What it includes | C1 logo (1417×708) | C2 design (2362×2362) | 20 MP opaque (6325×3162) |
+|---|---|---|---|---|
+| **BiRefNet inference** (`inference_s`) | the network only, fixed 512² input | 6.2 s | 5.9 s | 6.4 s |
+| model load (`session_load_s`) | onnxruntime session, once per matte task | 4.2 s | 4.2 s | 4.1 s |
+| refinement (`refine_s`) | full-resolution guided filter | 0.1 s | 0.2 s | 0.4 s |
+| rules and checks (`rules_s`) | `kana_engine.matte` | 0.1 s | 0.5 s | 1.8 s |
+| **matte task** (`matte_task_s`) | separate process: start, load, decode, all of the above, write alpha | 10.9 s | 11.2 s | 13.1 s |
+| **background-removal stage** (`matte_stage_s`) | P2 side: PNG hand-off + matte task + previews + review files | 11.2 s | 11.7 s | 14.1 s |
+| **complete P2** (`timing_s`) | everything, including Real-ESRGAN | 21.3 s | 116.0 s | 18.0 s (no SR: source larger than target) |
+
+- Inference is 3.7–3.9 s in an idle standalone benchmark (§3.1), and 5.9–6.4 s inside these pipeline runs (same machine, same 4 threads). Plan on about 6 s.
+- Inference time does not depend on image size. The refinement and rules do.
+- Real-ESRGAN dominates P2 when the source needs upscaling (C2: about 104 of 116 s).
+
+### 3.3 Memory and headroom under the 4 GB cap (per task, address space)
+
+| Process | Peak RSS | Under the 4096 MB virtual cap? |
+|---|---|---|
+| **matte task** (512 model), 1.0–20 MP | **2.85–2.90 GB**; nearly flat, the model dominates | yes. At 20 MP it passes at 3840 MB and fails at 3584 MB, so the **headroom is 256–512 MB of address space** (about 1.2 GB in RSS terms, but the cap counts virtual memory) |
+| P2 worker during the same job (Real-ESRGAN, resize, previews) | 0.64–1.18 GB | yes, with wide margin |
+| 512 matte inside the P2 process (before the split) | 2.7 GB RSS | **no** (`MEMORY_LIMIT`): torch reserves address space |
+| full 1024, P2 with a 10240 MB cap | 8.2–8.3 GB | needs about 10 GB; an 8192 MB cap fails |
+
+- **Host RAM:** the P2 worker waits while its matte task runs, so one P2 item uses about 0.6–1.2 GB plus about 2.9 GB, roughly **4 GB at once**. With `--jobs N`, plan on about N × 4 GB.
+- Images above `Limits.max_matte_input_pixels` (20 MP) are matted on a copy scaled down to 20 MP, and the alpha is scaled back up with Lanczos.
 
 **Hosting implication (ESTIMATE):** a CPU matte worker needs about 3 GB of RAM per concurrent job with the 512 model, or about 9 GB with 1024. A GPU or hosted run would change this (M8).
+
+### 3.4 P2 baseline preserved
+
+Without `--matte`, P2 output pixels are **identical to `main`** on all five lab fixtures. Same pixel SHA-256, same QA status (PASS) and same adapters. Measured by running `main` and this branch on the same manifest and weights.
 
 ## 4. Tuning fixtures
 
@@ -76,14 +107,14 @@ The matting variant scores IoU 0.25 on the flat logo (it keeps blobs of white ba
 
 ### 4.1 End to end: P2 on the lab fixtures (CLI, default limits)
 
-`kana-lab run --pipelines p2` on the two opaque fixtures (Real-ESRGAN, then print size, then the matte task with the 512 model). **Both items are REVIEW, and both flags point at real defects:**
+`kana-lab run --pipelines p2 --matte` on the two opaque fixtures (Real-ESRGAN, then print size, then the matte task with the 512 model). **Both items are REVIEW, as every matte result is. Their specific flags point at real defects:**
 
 | Item | Flag | What is wrong |
 |---|---|---|
 | C1 logo (JPEG) | `MATTE_SOFT_AREA` | The white disc inside the orange ring came out as a blotchy semi-transparent patch. The model cannot tell whether it is a hole or intentional white |
 | C2 black-background design | `MATTE_DROPPED_ARTWORK` | At print size (2362 px) the model dropped part of the near-black ring's lower-left edge. The ring is 85% kept (78% fully opaque); the stripes are 100% kept |
 
-So the issue's C2 criterion ("ring and stripes stay opaque") **is met on the source-size fixture** (`test_real_c2_fixture_keeps_near_black_ring_and_stripes`). It is **not fully met in the end-to-end P2 output**, where the loss is flagged REVIEW instead of being silent.
+So the issue's C2 criterion ("ring and stripes stay opaque") stays **OPEN**. It **is met on the source-size fixture** (`test_real_c2_fixture_keeps_near_black_ring_and_stripes`). It is **not fully met in the end-to-end P2 output**, where the loss is flagged REVIEW instead of being silent. Follow-up: T-402b (proposed in `BACKLOG.md`).
 
 ## 5. Held-out set (`research/t402_matte_benchmark.py`)
 
@@ -118,14 +149,20 @@ Speed per inference: 512 takes 3.9–5.9 s; 1024 takes 16–21 s.
 1. **Glows and soft shadows** come out cut hard by every BiRefNet variant (`MATTE_DROPPED_ARTWORK` / `MATTE_SOFT_AREA`). Recovering glow alpha (for example "black as transparency" for glows on black) is an alpha-policy decision for M6.
 2. **Near-black artwork on a black background:** the 512 model drops most of it (h4). The 1024 model and the `restore_dropped` option recover it, but that option damages glows (h6). It needs a per-job choice or a better model.
 3. **The C2 ring at print size:** in the P2 output the 512 model keeps only 85% of the near-black ring (§4.1). It is flagged REVIEW.
-4. **Pure-black details on a pure-black background** (the C2 stripes) have exactly the background colour. Like letter counters, the model decides them. The 512 model keeps C2's stripes; the 1024 model drops 78% of them, and that item is flagged because of the dropped disc. **Not flagged by itself.**
+4. **Pure-black details on a pure-black background** (the C2 stripes) have exactly the background colour. Like letter counters, the model decides them. The 512 model keeps C2's stripes; the 1024 model drops 78% of them, and that item is flagged because of the dropped disc. **No specific flag for it** (the item is still REVIEW, like every matte result).
 5. **Small text on busy backgrounds** is lost by both models (h3). No colour rule applies on a busy background.
 6. **White on white:** a white contour touching a white background cannot be recovered by any pixel rule (measured: lost before any rule runs). Supply a transparent PNG.
 7. **Enclosed background-coloured areas** (counters vs intentional white) are decided by the model. h8 was correct. On the C1 fixture the white disc inside the ring came out semi-transparent (flagged `MATTE_SOFT_AREA`).
-8. **`MATTE_REMOVED_KEPT_AREA` is noisy:** 2 of 2 false alarms on clean text. Calibrate on real artwork before relying on it.
-9. **Small 20 MP margin** (256–512 MB of address space).
-10. The 512 checkpoint (epoch 216, fp16 weights) is a different training snapshot from the 1024 general model (epoch 244).
-11. CI has no weights. The real-model tests (`-m matte`) run locally only.
+8. **What the anti-halo rule can remove, measured when the model's answer is already correct:**
+   - glows and soft shadows on white: at most 5/255 per pixel and 1.7% (glow) / 2.4% (soft shadow) of the alpha mass. Only pixels within 4 levels of the background colour lose alpha, i.e. true alpha below about 2%;
+   - text and logos: 0.01–0.25% of the alpha mass;
+   - black backgrounds, black details, enclosed counters: nothing.
+
+   The first merge review found that an earlier version erased a correct glow's tail on white (−7.8% alpha mass, up to 22/255), with no flag. That clause was removed. `matte_review.json` reports the alpha-mass change for every item.
+9. **`MATTE_REMOVED_KEPT_AREA` is noisy:** 2 of 2 false alarms on clean text. Calibrate on real artwork before relying on it.
+10. **Small 20 MP margin** (256–512 MB of address space).
+11. The 512 checkpoint (epoch 216, fp16 weights) is a different training snapshot from the 1024 general model (epoch 244).
+12. CI has no weights. The real-model tests (`-m matte`) run locally only.
 
 ## 7. Reproduce
 
@@ -135,7 +172,7 @@ uv run kana-lab models fetch birefnet-general-512
 uv run kana-lab models fetch birefnet-general
 uv run pytest -m matte -q                                   # acceptance + 20 MP memory test
 uv run python research/t402_matte_benchmark.py --models birefnet-general-512 birefnet-general --out /tmp/t402
-uv run kana-lab run --manifest dataset/fixtures/manifest.yaml --pipelines p2
+uv run kana-lab run --manifest dataset/fixtures/manifest.yaml --pipelines p2 --matte
 uv run kana-lab run --manifest dataset/fixtures/manifest.yaml --pipelines p2 --matte-model birefnet-general --mem-limit-mb 10240
 ```
 

@@ -66,8 +66,10 @@ src/kana_engine/
 - `lab` may use everything except `cli`.
 - Importing the product path (`tiff.make`, `prepress`, `qa`, `matte`) does not load the lab or torch.
 
-**P2 for sources without transparency (T-402):** Real-ESRGAN, then Lanczos to the print size, then a separate
-`matte` worker task (onnxruntime only, its own 4 GB cap) computes the alpha on the pixels that will be printed.
+**P2 for sources without transparency (T-402, EXPERIMENTAL, only with `--matte`):** Real-ESRGAN, then Lanczos
+to the print size, then a separate `matte` worker task (onnxruntime only, its own 4 GB cap) computes the alpha
+on the pixels that will be printed. Every such result is REVIEW (`MATTE_APPROVAL_REQUIRED`); the alpha, previews
+on black/white and `matte_review.json` are kept next to `output.png`. Without `--matte`, P2 is unchanged.
 The split is required: with torch in the same process, BiRefNet-512 exceeded the 4 GB address-space cap.
 Measurements and limits: `docs/research/birefnet_t402.md`.
 

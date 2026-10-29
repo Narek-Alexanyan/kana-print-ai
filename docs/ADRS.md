@@ -177,6 +177,8 @@ Statuses:
 ### ADR-16 — Background removal for opaque sources (T-402)
 - **Status:** Proposed (2026-10-29). The founder confirms the default model after tests on real customer artwork.
 - **Decision:**
+  - **EXPERIMENTAL and opt-in:** P2 removes backgrounds only with `kana-lab run --matte` / `--matte-model`. Without it P2 is unchanged: output pixels are identical to `main` on all fixtures.
+  - **Manual approval always:** every AI background-removal result carries `MATTE_APPROVAL_REQUIRED` (QA REVIEW, never PASS). The review files (`matte_alpha.png`, previews on black/white, `matte_review.json`) are kept next to the output. Sources are only read.
   - **Runtime:** BiRefNet from the author's ONNX exports (GitHub release `v1`, MIT), on onnxruntime CPU. Weights are pinned by URL, size and SHA-256. No torch and no model-repo Python code (the Hugging Face repos need `trust_remote_code`).
   - **Provisional default `birefnet-general-512`:** it is the only BiRefNet variant measured under the 4 GB task cap. The 4 GB cap stays.
     - `birefnet-general` (1024) peaks at ~8.2 GB, so it is an opt-in run option (`--matte-model`, with `--mem-limit-mb 10240`), not a default.

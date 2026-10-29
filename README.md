@@ -70,7 +70,8 @@ Useful options for `run`:
 | `--timeout-s` | 600 | Wall-clock limit per task |
 | `--threads` | 4 | Threads per task (libvips, torch, OpenCV) |
 | `--max-input-mp` / `--max-input-mb` | 60 / 256 | Source rejection limits, checked from the header before decoding |
-| `--matte-model` | `birefnet-general-512` | P2 background removal for sources without transparency (provisional default). `birefnet-general` (1024) peaks at ~8.2 GB: use it with `--mem-limit-mb 10240` |
+| `--matte` | off | **EXPERIMENTAL.** P2 also removes the background of sources without transparency. Without it P2 is unchanged. Every result is REVIEW (manual approval before DTF production) |
+| `--matte-model` | `birefnet-general-512` | Background-removal model; implies `--matte`. `birefnet-general` (1024) peaks at ~8.2 GB: use it with `--mem-limit-mb 10240` |
 
 Global options: `-v` (progress logs), `-vv` (debug), `--log-json` (JSON lines on stderr). Errors print one
 `error:` line and exit with code 2.
@@ -150,7 +151,9 @@ runs/<run-id>/
 - **PASS / REVIEW / FAIL** comes only from Level-1 technical checks and background-removal review flags:
   - FAIL: wrong size, alpha lost, unreadable output, wrong pixel format.
   - REVIEW: missing ICC, wrong DPI tag, art touching the edge.
-  - REVIEW (P2 on sources without transparency, `MATTE_*`): busy background (model-only alpha), the model dropped
-    artwork that differs from the background, anti-halo removed areas the model kept, wide semi-transparent area
-    (glow/shadow), large enclosed near-black area kept. Check these on black and white backgrounds.
+  - REVIEW, always, for P2 with `--matte` on a source without transparency (`MATTE_APPROVAL_REQUIRED`). AI
+    background removal is never PASS. Extra `MATTE_*` flags point at what to check first: busy background
+    (model-only alpha), dropped artwork, removed kept area, wide semi-transparent area (glow/shadow), large
+    enclosed near-black area kept. Their absence does not mean the result is right. Review files sit next to
+    `output.png`: `matte_alpha.png`, `matte_preview_black.png`, `matte_preview_white.png`, `matte_review.json`.
 - Fidelity metrics (SSIM, PSNR, edge F1, ΔE2000, alpha soft-IoU, component delta, fog, specks) are **reported but not used to decide status**. They are not calibrated against print results yet (ADR-08).

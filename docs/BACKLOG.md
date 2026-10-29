@@ -85,7 +85,18 @@
   - the whole image at the model's input size plus a full-resolution guided filter, no tiling (tiles break BiRefNet's whole-image object decision);
   - the matting variant is registered but not routed (worse on graphics);
   - provisional default `birefnet-general-512`, the only variant under 4 GB;
-  - C2: the ring and stripes stay opaque with the default model on the source-size fixture. In the end-to-end P2 output at print size the ring is only 85% kept and the item is flagged REVIEW. The 1024 model misses C2 and is flagged too.
+  - C2 acceptance **open**: the ring and stripes stay opaque with the default model on the source-size fixture, but in the end-to-end P2 output at print size the ring is only 85% kept (flagged REVIEW). Follow-up: T-402b below. The 1024 model misses C2 too.
+  - Background removal is **opt-in and experimental** (`kana-lab run --matte`); without it P2 is unchanged. Every result is REVIEW (manual approval before DTF production).
+
+### T-402b (PROPOSED, not yet an issue) — C2 near-black ring at print size
+- **Why:** T-402's C2 acceptance criterion is **open**. On the source-size fixture the ring and stripes stay opaque. In the end-to-end P2 output (2362 px, after super-resolution) BiRefNet-512 keeps only 85% of the near-black ring (78% fully opaque); the item is flagged REVIEW.
+- **Scope (focused):**
+  - find where the ring is lost: model input (the 2362 px image squeezed to 512 px), guided-filter refinement, or the rules;
+  - compare matting at source size and scaling the alpha up, the 1024 model, and `restore_dropped` limited to near-black pieces;
+  - add the end-to-end P2 C2 check as a local `-m matte` test that must pass.
+- **Non-goals:** glow/shadow alpha (M6); changing the default model without real-artwork evidence.
+- **Acceptance:** in the P2 output at print size the C2 ring is ≥ 99% kept and the stripes are 100% kept, with no regression on the held-out set (`research/t402_matte_benchmark.py`) and no new silent changes to glows.
+- **Dependencies:** T-402 merged as experimental.
 
 ### T-403 — isnet-anime matte adapter · [#9](https://github.com/Narek-Alexanyan/kana-print-ai/issues/9)
 - **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.
