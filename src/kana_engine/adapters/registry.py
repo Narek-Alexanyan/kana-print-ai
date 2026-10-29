@@ -7,10 +7,15 @@ explicitly allows them (research only).
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from kana_engine.core.errors import ErrorCode, KanaError
+
+# What an adapter does. Each role has one interface in adapters/protocols.py.
+Role = Literal["upscale", "matte", "vectorize"]
+ROLES: tuple[Role, ...] = ("upscale", "matte", "vectorize")
 
 
 @dataclass(frozen=True)
@@ -22,6 +27,7 @@ class AdapterInfo:
     source_url: str
     licence_checked_on: str
     weights: str | None = None  # key into MODEL_WEIGHTS
+    role: Role = field(kw_only=True)
 
     def to_dict(self, version: str = "") -> dict:
         d = asdict(self)
@@ -62,8 +68,9 @@ ADAPTERS: dict[str, AdapterInfo] = {
             "local-cpu",
             "https://github.com/libvips/libvips",
             "2026-10-26",
+            role="upscale",
         ),
-        AdapterInfo("keep-alpha", "own code", True, "local-cpu", "", "2026-10-26"),
+        AdapterInfo("keep-alpha", "own code", True, "local-cpu", "", "2026-10-26", role="matte"),
         AdapterInfo(
             "realesrgan-x4plus",
             "BSD-3-Clause",
@@ -72,6 +79,7 @@ ADAPTERS: dict[str, AdapterInfo] = {
             "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE",
             "2026-10-26",
             weights="realesrgan-x4plus",
+            role="upscale",
         ),
         AdapterInfo(
             "realesrgan-x4plus-anime-6b",
@@ -81,15 +89,19 @@ ADAPTERS: dict[str, AdapterInfo] = {
             "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE",
             "2026-10-26",
             weights="realesrgan-x4plus-anime-6b",
+            role="upscale",
         ),
     ]
 }
 
 
-def require_adapter(adapter_id: str, allow_non_commercial: bool = False) -> AdapterInfo:
+def require_adapter(adapter_id: str, allow_non_commercial: bool = False, role: Role | None = None) -> AdapterInfo:
+    """Look up an adapter; refuse unknown ids, the wrong role, and non-commercial licences (unless allowed)."""
     info = ADAPTERS.get(adapter_id)
     if info is None:
         raise KanaError(ErrorCode.INTERNAL, f"unknown adapter {adapter_id}", "adapter")
+    if role is not None and info.role != role:
+        raise KanaError(ErrorCode.INTERNAL, f"{adapter_id} is a {info.role} adapter, not {role}", "adapter")
     if not info.commercial_ok and not allow_non_commercial:
         raise KanaError(
             ErrorCode.ADAPTER_REFUSED_LICENCE,

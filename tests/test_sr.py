@@ -27,3 +27,25 @@ def test_upscale_shape_and_tiling_seams():
     assert whole.shape == (192, 160, 3) and whole.dtype == np.uint8
     # with enough overlap, tiles match the single-pass result closely
     assert np.abs(whole.astype(int) - tiled.astype(int)).mean() < 1.0
+
+
+def test_p2_output_is_deterministic(fixtures_dir, tmp_path):
+    """T-401 acceptance: P2 through the Upscaler protocol gives identical output run to run (one small item)."""
+    import yaml
+
+    from kana_engine.core.limits import Limits
+    from kana_engine.lab.runner import run
+
+    m = yaml.safe_load((fixtures_dir / "manifest.yaml").read_text())
+    m["items"] = [it for it in m["items"] if it["id"] == "fx-c1-logo-jpeg"]
+    m["items"][0]["path"] = str(fixtures_dir / m["items"][0]["path"])
+    one = tmp_path / "one.yaml"
+    one.write_text(yaml.safe_dump(m))
+    hashes = []
+    for rid in ("a", "b"):
+        res, _ = run(one, ["p2"], tmp_path, Limits(), MODELS_DIR, run_id=rid)
+        (p,) = res.items[0].pipelines
+        assert p.status == "ok" and p.output is not None, p.error
+        assert [a.role for a in p.adapters] == ["upscale", "upscale"]
+        hashes.append(p.output.pixel_sha256)
+    assert hashes[0] == hashes[1]

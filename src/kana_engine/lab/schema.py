@@ -42,6 +42,7 @@ class AdapterRecord(BaseModel):
     source_url: str
     licence_checked_on: str
     weights: str | None = None
+    role: str = ""  # upscale | matte | vectorize (empty in results written before T-401)
 
 
 class OutputFile(BaseModel):

@@ -8,8 +8,9 @@ from pathlib import Path
 import numpy as np
 import pyvips
 
-from kana_engine.adapters.realesrgan import runtime_versions, sr_runtime_available, upscale4x
-from kana_engine.adapters.registry import ADAPTERS, MODEL_WEIGHTS, require_adapter, weights_path
+from kana_engine.adapters.protocols import Upscaler
+from kana_engine.adapters.realesrgan import RealESRGAN
+from kana_engine.adapters.registry import ADAPTERS
 from kana_engine.core import imageops as io
 from kana_engine.core.errors import ErrorCode, KanaError
 from kana_engine.core.ingest import load_srgb
@@ -97,22 +98,19 @@ def run_p2(
     **_,
 ) -> Outcome:
     model_id = SR_MODEL_BY_CLASS.get(item_class, DEFAULT_SR_MODEL)
-    info = require_adapter(model_id, allow_non_commercial)
-    if not sr_runtime_available():
-        raise KanaError(
-            ErrorCode.ADAPTER_UNAVAILABLE, 'torch/spandrel not installed (pip install -e ".[sr]")', "enhance"
-        )
-    if info.weights is None:
-        raise KanaError(ErrorCode.INTERNAL, f"{model_id} has no registered weights", "enhance")
-    wpath = weights_path(models_dir, info.weights)
-    if not wpath.is_file():
-        raise KanaError(
-            ErrorCode.ADAPTER_UNAVAILABLE, f"weights missing: run `kana-lab models fetch {info.weights}`", "enhance"
-        )
+    upscaler: Upscaler = RealESRGAN.load(model_id, models_dir, allow_non_commercial)
     _check_output_pixels(tw, th, limits, "target")
 
     img, notes = load_srgb(src)
-    o = Outcome(notes=notes, params={"model": model_id, "routing": f"class {item_class}", "tile": 192, "overlap": 16})
+    o = Outcome(
+        notes=notes,
+        params={
+            "model": model_id,
+            "routing": f"class {item_class}",
+            "tile": RealESRGAN.tile,
+            "overlap": RealESRGAN.overlap,
+        },
+    )
     scale = tw / img.width
     if scale <= 1.0:
         o.notes.append("super-resolution skipped: target is not larger than source (Lanczos only)")
@@ -127,9 +125,10 @@ def run_p2(
             f"{src_px / 1e6:.1f} MP source exceeds SR input limit {limits.max_sr_input_pixels / 1e6:.0f} MP",
             "enhance",
         )
-    _check_output_pixels(img.width * 4, img.height * 4, limits, "4x intermediate")
+    s = upscaler.scale
+    _check_output_pixels(img.width * s, img.height * s, limits, f"{s}x intermediate")
 
-    o.adapters.append(info.to_dict(_sr_version(info.weights)))
+    o.adapters.append(upscaler.info.to_dict(upscaler.version()))
     o.adapters.append(ADAPTERS["lanczos3"].to_dict(_vips_version()))
     has_alpha = img.hasalpha()
     arr = io.to_numpy(img)  # decode once (source is opened sequentially)
@@ -139,20 +138,15 @@ def run_p2(
         rgb = io.bleed_rgb(rgb, alpha)
         o.adapters.append(ADAPTERS["keep-alpha"].to_dict())
     del arr
-    up = upscale4x(rgb, wpath, threads=limits.threads)
+    up = upscaler.upscale(rgb, threads=limits.threads)
     del rgb
     res = io.resize_exact(io.from_numpy(up), tw, th)
     if has_alpha:
         a = _resize_band(pyvips.Image.new_from_array(alpha), tw, th)
         res = res.bandjoin(a).copy(interpretation="srgb")
     io.save_png(res, out, dpi)
-    o.notes.append(f"scale needed {scale:.2f}x; model 4x then Lanczos to target")
+    o.notes.append(f"scale needed {scale:.2f}x; model {s}x then Lanczos to target")
     return o
-
-
-def _sr_version(weights_key: str) -> str:
-    rt = " ".join(f"{k}-{v}" for k, v in runtime_versions().items())
-    return f"weights-sha256:{MODEL_WEIGHTS[weights_key].sha256[:12]} {rt}"
 
 
 RUNNERS = {"p0": run_p0, "p2": run_p2}

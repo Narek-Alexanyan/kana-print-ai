@@ -42,6 +42,11 @@
           ],
           "default": null,
           "title": "Weights"
+        },
+        "role": {
+          "default": "",
+          "title": "Role",
+          "type": "string"
         }
       },
       "required": [
