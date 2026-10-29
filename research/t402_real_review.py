@@ -12,6 +12,7 @@ stays "manual approval required"; the page only records what a person saw.
 Usage (from the repository root):
     uv run python research/t402_real_review.py init    --images dataset/real_review [--print-width-mm 280]
     uv run python research/t402_real_review.py run     --images dataset/real_review [--run-id ID] [--jobs 1]
+                                                       [--set diagnostic|holdout]
     uv run python research/t402_real_review.py page    --run runs/real-review/ID
     uv run python research/t402_real_review.py summary --run runs/real-review/ID --verdicts verdicts.json
 """
@@ -35,6 +36,8 @@ import pyvips
 
 from kana_engine.lab.manifest import load_manifest, resolve
 
+REPO = Path(__file__).resolve().parent.parent
+PROTOCOL_DOC = "docs/research/t402_real_review_protocol.md"
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
 PREVIEW_SIDE = 1600
 DEFAULT_OUT = Path("runs/real-review")
@@ -67,6 +70,15 @@ OTHER_DEFECTS = {
     "halo_fringe": "Halo / fringe visible on black or white",
     "other": "Other (see notes)",
 }
+SEVERITY = {
+    "CRITICAL": "missing text, logo elements, important lines or intentional details, or a substantial transparency error",
+    "MINOR": "small edge defect that does not materially change the artwork",
+}
+# The page loads nothing from the network: only local files (file:), inline styles/scripts and generated blobs.
+CSP = (
+    "default-src 'none'; img-src file: data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+    "connect-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'"
+)
 RESULTS = {"approve": "Approve as is", "touchup": "Approve after a small manual fix", "reject": "Reject (redo by hand)"}
 
 
@@ -141,12 +153,27 @@ def _source_state(manifest_path: Path) -> dict[str, dict]:
     return out
 
 
-def cmd_run(images: Path, out_root: Path, run_id: str | None, jobs: int, models_dir: str | None) -> int:
+def _git_state() -> dict:
+    def git(*a: str) -> str:
+        r = subprocess.run(["git", *a], capture_output=True, text=True, check=False, cwd=REPO)  # noqa: S607
+        return r.stdout.strip() if r.returncode == 0 else ""
+
+    # Untracked files are ignored: the private image folders and run outputs are git-ignored anyway.
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
+
+
+def cmd_run(
+    images: Path, out_root: Path, run_id: str | None, jobs: int, models_dir: str | None, review_set: str
+) -> int:
     manifest = images / "manifest.yaml"
-    m, _ = load_manifest(manifest)  # validates before anything runs
+    m, manifest_sha = load_manifest(manifest)  # validates before anything runs
     hosted = [i.id for i in m.items if i.consent == "hosted_ok"]
     if hosted:
         print(f"note: consent hosted_ok on {hosted}; this review is local only and never uploads", file=sys.stderr)
+    git = _git_state()
+    if review_set == "holdout" and (git["dirty"] or not git["commit"]):
+        print("error: a held-out run needs a clean, committed checkout (frozen tool and criteria)", file=sys.stderr)
+        return 2
     run_id = run_id or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir = out_root / run_id
     if run_dir.exists():
@@ -162,9 +189,17 @@ def cmd_run(images: Path, out_root: Path, run_id: str | None, jobs: int, models_
     after = _source_state(manifest)
     changed = [k for k in before if before[k]["sha256"] != after[k]["sha256"]]
     (run_dir / "review").mkdir(parents=True, exist_ok=True)
-    (run_dir / "review" / "sources.json").write_text(
-        json.dumps({"before": before, "after": after, "unchanged": not changed}, indent=1)
-    )
+    protocol = REPO / PROTOCOL_DOC
+    provenance = {
+        "set": review_set,
+        "git": git,
+        "command": cmd,
+        "manifest_sha256": manifest_sha,
+        "protocol_doc": {"path": PROTOCOL_DOC, "sha256": _hash(protocol) if protocol.is_file() else None},
+        "sources": {"before": before, "after": after},
+        "unchanged": not changed,
+    }
+    (run_dir / "review" / "provenance.json").write_text(json.dumps(provenance, indent=1))
     if changed:
         print(f"ERROR: source files changed during the run: {changed}", file=sys.stderr)
         return 1
@@ -209,7 +244,11 @@ def _item_data(run_dir: Path, it: dict, manifest_dir: Path) -> dict:
             "w": it["target"].get("width_px"),
             "h": it["target"].get("height_px"),
             "mm": it["target"]["width_mm"],
+            "dpi": it["target"].get("dpi"),
         },
+        "sha256": it["source"].get("sha256"),
+        "adapters": [],
+        "settings": {},
         "state": "ok",
         "error": None,
         "flags": [],
@@ -229,6 +268,8 @@ def _item_data(run_dir: Path, it: dict, manifest_dir: Path) -> dict:
         return d
     pdir = run_dir / "items" / rid / "p2"
     review_json = pdir / "matte_review.json"
+    d["adapters"] = [f"{a['id']} ({a.get('version', '')})" for a in p2.get("adapters", [])]
+    d["settings"] = {k: v for k, v in p2.get("params", {}).items() if not k.startswith("matte_")}
     d["timing"]["p2_total_s"] = p2.get("timing_s")
     d["timing"]["p2_peak_rss_mb"] = p2.get("peak_rss_mb")
     if not review_json.is_file():
@@ -272,9 +313,13 @@ def build_page(run_dir: Path) -> Path:
         "mem_limit_mb": res["limits"].get("mem_limit_mb"),
         "environment": res.get("environment", {}),
     }
-    sources = run_dir / "review" / "sources.json"
-    if sources.is_file():
-        meta["sources_unchanged"] = json.loads(sources.read_text()).get("unchanged")
+    meta["limits"] = res.get("limits", {})
+    meta["manifest_sha256"] = res.get("manifest_sha256")
+    prov = run_dir / "review" / "provenance.json"
+    if prov.is_file():
+        pv = json.loads(prov.read_text())
+        meta |= {"sources_unchanged": pv.get("unchanged"), "set": pv.get("set"), "git": pv.get("git")}
+        meta["protocol_doc_sha256"] = (pv.get("protocol_doc") or {}).get("sha256")
     (run_dir / "review" / "data.json").write_text(json.dumps({"meta": meta, "items": items}, indent=1))
     page = run_dir / "review.html"
     page.write_text(_html(meta, items), encoding="utf-8")
@@ -340,14 +385,28 @@ def _item_html(d: dict) -> str:
         if prev
     )
     present = [f["code"] for f in d["flags"]]
-    flag_opts = "".join(f'<option value="{c}">{c}</option>' for c in present if c in SPECIFIC_FLAGS)
+    # "Pointed to by" choices: only the specific flags this image actually has, plus the generic busy flag.
+    by = [("none", "no flag (missed)")] + [(c, c) for c in present if c in SPECIFIC_FLAGS]
     if "MATTE_BUSY_BACKGROUND" in present:
-        flag_opts += '<option value="MATTE_BUSY_BACKGROUND">MATTE_BUSY_BACKGROUND (generic)</option>'
-    defect_rows = "".join(
-        f'<label class="defect"><input type="checkbox" name="defect" value="{k}"> {escape(v)}'
-        f'<select name="by-{k}" title="Which flag points to this?"><option value="">— pointed to by —</option>'
-        f'<option value="none">no flag (missed)</option>{flag_opts}</select></label>'
-        for k, v in {**LOSS_DEFECTS, **OTHER_DEFECTS}.items()
+        by.append(("MATTE_BUSY_BACKGROUND", "MATTE_BUSY_BACKGROUND (generic: counts as missed)"))
+    by_opts = '<option value="">— pointed to by —</option>' + "".join(
+        f'<option value="{k}">{v}</option>' for k, v in by
+    )
+    type_opts = (
+        '<option value="">— defect type —</option><optgroup label="Artwork loss">'
+        + "".join(f'<option value="{k}">{escape(v)}</option>' for k, v in LOSS_DEFECTS.items())
+        + '</optgroup><optgroup label="Other">'
+        + "".join(f'<option value="{k}">{escape(v)}</option>' for k, v in OTHER_DEFECTS.items())
+        + "</optgroup>"
+    )
+    sev_opts = '<option value="">— severity —</option>' + "".join(
+        f'<option value="{k}" title="{escape(v)}">{k}</option>' for k, v in SEVERITY.items()
+    )
+    defect_tpl = (
+        f'<template><div class="defect"><select name="type">{type_opts}</select>'
+        f'<select name="severity">{sev_opts}</select><select name="flagged_by">{by_opts}</select>'
+        '<input name="where" placeholder="where / what (e.g. small text under logo)">'
+        '<button type="button" class="del" title="Remove this defect">✕</button></div></template>'
     )
     flag_verdicts = "".join(
         f'<label class="fv"><code>{c}</code> <select name="flag-{c}"><option value="">—</option>'
@@ -361,8 +420,9 @@ def _item_html(d: dict) -> str:
     form = (
         '<form class="verdict" onsubmit="return false">'
         f'<div class="row"><b>Your decision</b> {results}</div>'
-        f"<div class='row'><b>Defects you see</b> <span class='muted'>(tick each; say which flag points to it)</span>"
-        f"<div class='defects'>{defect_rows}</div></div>"
+        "<div class='row'><b>Defects you see</b> <span class='muted'>(one row per defect: type, severity, which "
+        "flag points to it, where)</span>"
+        f"<div class='defects'></div>{defect_tpl}<button type='button' class='add'>+ Add defect</button></div>"
         + (f"<div class='row'><b>Flags</b> {flag_verdicts}</div>" if flag_verdicts else "")
         + '<div class="row"><textarea name="notes" rows="2" placeholder="Notes (no customer names)"></textarea></div>'
         "</form>"
@@ -403,67 +463,112 @@ position:relative}.loupe span{position:absolute;left:4px;top:2px;font-size:11px;
 .flags{margin:0;padding-left:18px}.flags li{margin-bottom:4px}
 .facts th{text-align:left;font-weight:500;color:var(--muted);padding:1px 10px 1px 0;font-size:12px}.facts td{font-size:13px}
 .verdict{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.verdict .row{margin:6px 0}
-.verdict label{margin-right:14px;display:inline-block}.defects{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:4px 24px;margin-top:4px}
-.verdict label.defect{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0}.defect select{font-size:12px;width:210px}textarea{width:100%;font:inherit}
+.verdict label{margin-right:14px;display:inline-block}.defects{margin:6px 0}
+.defect{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;padding:4px;border-radius:6px}
+.defect.crit{background:color-mix(in srgb,var(--fail) 10%,transparent)}.defect input[name=where]{flex:1;min-width:200px}
+.defect select,.defect input{font:inherit;font-size:13px}textarea{width:100%;font:inherit}
+.status{font-size:12px}.status .warn{color:var(--fail);font-weight:600}.status .ok{color:var(--muted)}
+#jsonbox{width:100%;height:160px;font:12px monospace}
 .REVIEW{color:var(--review)}.err{color:var(--fail)}code{font-size:12px}
 """
 
 JS = r"""
 const META = JSON.parse(document.getElementById('meta').textContent);
 const KEY = 'kana-real-review:' + META.run_id;
-let state = {};
-try { state = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { state = {}; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} progress(); };
+const FORMAT = 'kana-real-review-verdicts';
+let state = {}, storageOk = true, dirty = false, lastExport = null;
+try { state = JSON.parse(localStorage.getItem(KEY) || '{}').items || {}; lastExport = JSON.parse(localStorage.getItem(KEY) || '{}').last_export || null; }
+catch (e) { storageOk = false; state = {}; }
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify({ items: state, last_export: lastExport })); storageOk = true; }
+  catch (e) { storageOk = false; }
+}
+function status() {
+  const el = document.getElementById('status');
+  el.innerHTML = (storageOk ? '<span class="ok">autosave on (this browser only)</span>'
+                            : '<span class="warn">autosave UNAVAILABLE: export often</span>')
+    + ' · last export: ' + (lastExport ? new Date(lastExport).toLocaleString() : '<span class="warn">never</span>')
+    + (dirty ? ' · <span class="warn">changes not exported</span>' : '');
+}
+function payload() {
+  return { format: FORMAT, version: 2, run_id: META.run_id, set: META.set || null, tool_version: META.tool_version,
+           exported_at: new Date().toISOString(), items: state };
+}
 
+function addDefect(sec, v) {
+  const box = sec.querySelector('.defects');
+  const row = sec.querySelector('template').content.firstElementChild.cloneNode(true);
+  if (v) ['type', 'severity', 'flagged_by', 'where'].forEach(k => row.querySelector('[name=' + k + ']').value = v[k] || '');
+  row.classList.toggle('crit', row.querySelector('[name=severity]').value === 'CRITICAL');
+  row.querySelector('.del').addEventListener('click', () => { row.remove(); changed(sec); });
+  box.appendChild(row);
+}
 function read(sec) {
-  const f = sec.querySelector('form'); if (!f) return null;
+  const f = sec.querySelector('form');
   const r = f.querySelector('input[type=radio]:checked');
-  const defects = [...f.querySelectorAll('input[name=defect]:checked')].map(c => ({
-    type: c.value, flagged_by: f.querySelector('select[name="by-' + c.value + '"]').value || '' }));
+  const defects = [...f.querySelectorAll('.defect')].map(row => {
+    const o = {}; ['type', 'severity', 'flagged_by', 'where'].forEach(k => o[k] = row.querySelector('[name=' + k + ']').value);
+    row.classList.toggle('crit', o.severity === 'CRITICAL'); return o; });
   const flags = {};
   f.querySelectorAll('select[name^="flag-"]').forEach(s => { if (s.value) flags[s.name.slice(5)] = s.value; });
   return { result: r ? r.value : '', defects, flags, notes: f.querySelector('textarea').value };
 }
 function write(sec, v) {
-  const f = sec.querySelector('form'); if (!f || !v) return;
+  const f = sec.querySelector('form');
+  v = v || {};
   f.querySelectorAll('input[type=radio]').forEach(r => r.checked = r.value === v.result);
-  f.querySelectorAll('input[name=defect]').forEach(c => {
-    const d = (v.defects || []).find(x => x.type === c.value);
-    c.checked = !!d; f.querySelector('select[name="by-' + c.value + '"]').value = d ? d.flagged_by : '';
-  });
+  sec.querySelector('.defects').innerHTML = '';
+  (v.defects || []).forEach(d => addDefect(sec, d));
   f.querySelectorAll('select[name^="flag-"]').forEach(s => s.value = (v.flags || {})[s.name.slice(5)] || '');
   f.querySelector('textarea').value = v.notes || '';
 }
+function changed(sec) { state[sec.dataset.id] = read(sec); dirty = true; persist(); progress(); status(); }
 function progress() {
   const secs = [...document.querySelectorAll('.item[data-state=ok]')];
   let n = 0;
   secs.forEach(s => { const v = state[s.dataset.id]; const done = !!(v && v.result); s.classList.toggle('done', done); n += done; });
   document.getElementById('progress').textContent = n + ' / ' + secs.length + ' reviewed';
 }
-document.querySelectorAll('.item[data-state=ok]').forEach(sec => {
+const SECS = [...document.querySelectorAll('.item[data-state=ok]')];
+SECS.forEach(sec => {
   write(sec, state[sec.dataset.id]);
-  sec.querySelector('form').addEventListener('input', () => { state[sec.dataset.id] = read(sec); save(); });
+  const f = sec.querySelector('form');
+  f.addEventListener('input', () => changed(sec));
+  f.addEventListener('change', () => changed(sec));
+  sec.querySelector('.add').addEventListener('click', () => { addDefect(sec); changed(sec); });
 });
-progress();
+progress(); status();
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 document.getElementById('bg').addEventListener('change', e => {
   document.body.className = e.target.value === 'checker' ? '' : 't-' + e.target.value; });
 document.getElementById('export').addEventListener('click', () => {
-  const out = { run_id: META.run_id, exported_at: new Date().toISOString(), items: state };
+  const text = JSON.stringify(payload(), null, 1);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }));
-  a.download = 'verdicts-' + META.run_id + '.json'; a.click(); URL.revokeObjectURL(a.href);
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = 'verdicts-' + META.run_id + '.json'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  lastExport = new Date().toISOString(); dirty = false; persist(); status();
+});
+document.getElementById('showjson').addEventListener('click', () => {
+  const box = document.getElementById('jsonbox');
+  box.hidden = !box.hidden; box.value = JSON.stringify(payload(), null, 1); box.select();
 });
 document.getElementById('import').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
-  const data = JSON.parse(await file.text());
-  if (data.run_id !== META.run_id && !confirm('Verdicts are from run ' + data.run_id + '. Load anyway?')) return;
-  state = data.items || {}; save();
-  document.querySelectorAll('.item[data-state=ok]').forEach(sec => write(sec, state[sec.dataset.id]));
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (err) { alert('Not a valid JSON file: ' + err.message); return; }
+  if (data.format !== FORMAT || typeof data.items !== 'object' || data.items === null) {
+    alert('This is not a verdicts file exported from this review page.'); return; }
+  if (data.run_id !== META.run_id && !confirm('Verdicts are from run ' + data.run_id + ', this page is ' + META.run_id + '. Load anyway?')) return;
+  if (Object.keys(state).length && !confirm('Replace the verdicts currently in this page with the file (exported ' + data.exported_at + ')?')) return;
+  state = data.items; persist(); dirty = false; lastExport = data.exported_at || lastExport; persist();
+  SECS.forEach(sec => write(sec, state[sec.dataset.id])); progress(); status();
+  e.target.value = '';
 });
 
-// Loupe: hover any image of an item to see the same spot at 100 % in the original, on black, on white and alpha.
-document.querySelectorAll('.item[data-state=ok]').forEach(sec => {
+// Loupe: hover any image of an item to see the same spot at 1:1 in the original, on black, on white and alpha.
+SECS.forEach(sec => {
   const loupe = sec.querySelector('.loupe');
   const spec = [['orig', 'Original (source px)', '#888'], ['black', 'On black', '#000'], ['white', 'On white', '#fff'],
                 ['alpha', 'Alpha', '#000']];
@@ -496,13 +601,25 @@ def _html(meta: dict, items: list[dict]) -> str:
     src_note = (
         "originals verified unchanged (SHA-256)"
         if unchanged is True
-        else "ORIGINALS CHANGED — see review/sources.json"
+        else "ORIGINALS CHANGED — see review/provenance.json"
         if unchanged is False
         else "originals not verified (run via this script)"
     )
     body = "".join(_item_html(d) for d in items)
+    git = meta.get("git") or {}
+    lim = meta.get("limits") or {}
+    env = meta.get("environment") or {}
+    prov = (
+        f"<details><summary>Provenance and settings ({escape(str(meta.get('set') or 'unlabelled'))} set)</summary>"
+        f'<div class="small">git {escape(str(git.get("commit", "?"))[:12])}{" (uncommitted changes)" if git.get("dirty") else ""}'
+        f" · manifest sha256 {escape(str(meta.get('manifest_sha256'))[:12])} · protocol doc sha256 "
+        f"{escape(str(meta.get('protocol_doc_sha256'))[:12])} · memory cap {lim.get('mem_limit_mb')} MB · threads "
+        f"{lim.get('threads')} · onnxruntime {escape(env.get('onnxruntime', '?'))} · torch {escape(env.get('torch', '?'))}"
+        "</div></details>"
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Real Artwork Review</title>
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
 <meta name="referrer" content="no-referrer"><style>{CSS}</style></head><body><main>
 <h1>Real artwork review · BiRefNet background removal (experimental)</h1>
 <div class="muted">Run <code>{escape(meta["run_id"])}</code> · {escape(meta["created_at"])} · kana {escape(meta["tool_version"])}
@@ -511,25 +628,69 @@ def _html(meta: dict, items: list[dict]) -> str:
 <div class="bar"><span id="progress"></span>
 <label>Transparent tile on <select id="bg"><option value="checker">checkerboard</option><option value="black">black</option>
 <option value="white">white</option><option value="grey">grey</option></select></label>
-<button id="export">Export verdicts (JSON)</button><label>Import <input type="file" id="import" accept=".json"></label>
-<span class="small">Hover an image for a 1:1 loupe (original, black, white, alpha). Verdicts autosave in this browser; export when done.</span></div>
-{body}</main><script type="application/json" id="meta">{json.dumps(meta)}</script><script>{JS}</script></body></html>"""
+<button id="export">Export verdicts (JSON)</button><button id="showjson">Show JSON (copy)</button>
+<label>Import <input type="file" id="import" accept=".json,application/json"></label><span id="status" class="status"></span>
+<span class="small">Hover an image for a 1:1 loupe. Autosave is only a convenience: export the verdicts file and keep it.</span>
+<textarea id="jsonbox" hidden readonly></textarea></div>
+{prov}{body}</main><script type="application/json" id="meta">{json.dumps(meta)}</script><script>{JS}</script></body></html>"""
 
 
 # -------------------------------------------------------------------------------------------- summary
 
 
+def _classify(d: dict, v: dict, checks: list[str]) -> list[dict]:
+    """One record per defect. Missing answers take the conservative reading and are listed in `checks`."""
+    out = []
+    for i, x in enumerate(v.get("defects", []), 1):
+        typ, sev, by = x.get("type", ""), x.get("severity", ""), x.get("flagged_by", "")
+        tag = f"{d['id']} defect {i}"
+        if typ not in LOSS_DEFECTS and typ not in OTHER_DEFECTS:
+            checks.append(f"{tag}: no defect type (counted as artwork loss)")
+        if sev not in SEVERITY:
+            checks.append(f"{tag}: no severity (counted as CRITICAL)")
+        if not by:
+            checks.append(f"{tag}: 'pointed to by' not answered (counted as missed)")
+        elif by == "MATTE_BUSY_BACKGROUND":
+            checks.append(f"{tag}: only the generic busy-background flag points to it (counted as missed)")
+        out.append(
+            {
+                "item": d["id"],
+                "n": i,
+                "type": typ or "unspecified",
+                "loss": typ not in OTHER_DEFECTS,
+                "severity": sev if sev in SEVERITY else "CRITICAL",
+                "flagged_by": by,
+                "detected": by in SPECIFIC_FLAGS,
+                "where": x.get("where", ""),
+            }
+        )
+    return out
+
+
 def summarise(data: dict, verdicts: dict) -> str:
+    meta = data["meta"]
     v_items = verdicts.get("items", {})
-    rows, counts = [], {"ok_items": 0, "reviewed": 0, "approve": 0, "touchup": 0, "reject": 0, "success": 0}
-    counts |= {"detected": 0, "missed_loss": 0, "missed_other": 0, "false_alarm_items": 0, "false_alarms": 0}
-    excluded, times, mems, checks = [], [], [], []
+    rows: list[str] = []
+    defects: list[dict] = []
+    checks: list[str] = []
+    excluded: list[str] = []
+    prov_rows: list[str] = []
+    times: list[tuple] = []
+    mems: list[float | None] = []
+    img = {"ok": 0, "reviewed": 0, "approve": 0, "touchup": 0, "reject": 0, "success": 0, "missed": 0, "missed_crit": 0}
+    fa_flags = fa_items = 0
     for d in data["items"]:
+        tg = d["target"]
+        prov_rows.append(
+            f"| {d['id']} | {str(d.get('sha256'))[:16]} | {d['source']['w']}×{d['source']['h']} | "
+            f"{tg['w']}×{tg['h']} ({tg['mm']:g} mm @ {tg.get('dpi') or '?'} dpi) | "
+            f"{'; '.join(d.get('adapters', [])) or '—'} |"
+        )
         if d["state"] != "ok":
             err = d.get("error") or {}
             excluded.append(f"{d['id']}: {d['state']}{' ' + str(err.get('code')) if err else ''}")
             continue
-        counts["ok_items"] += 1
+        img["ok"] += 1
         t = d["timing"]
         times.append((t.get("inference_s"), t.get("matte_stage_s"), t.get("p2_total_s")))
         mems.append(t.get("matte_peak_rss_mb"))
@@ -538,63 +699,91 @@ def summarise(data: dict, verdicts: dict) -> str:
         if not v.get("result"):
             rows.append(f"| {d['id']} | {d['class']} | {', '.join(flags) or '—'} | not reviewed | | | |")
             continue
-        counts["reviewed"] += 1
-        counts[v["result"]] += 1
-        defects = v.get("defects", [])
-        detected = [x for x in defects if x["flagged_by"] in SPECIFIC_FLAGS]
-        missed_loss = [x for x in defects if x["type"] in LOSS_DEFECTS and x["flagged_by"] not in SPECIFIC_FLAGS]
-        missed_other = [x for x in defects if x["type"] in OTHER_DEFECTS and x["flagged_by"] not in SPECIFIC_FLAGS]
-        fa = [k.removeprefix("MATTE_") for k, s in v.get("flags", {}).items() if s == "false_alarm"]
-        # Inconsistent or incomplete answers are listed, never silently resolved. An unanswered "pointed to by"
-        # counts as missed (the conservative reading).
-        both = {x["flagged_by"].removeprefix("MATTE_") for x in detected} & set(fa)
+        img["reviewed"] += 1
+        img[v["result"]] += 1
+        ds = _classify(d, v, checks)
+        defects += ds
+        fa = sorted(k.removeprefix("MATTE_") for k, s in v.get("flags", {}).items() if s == "false_alarm")
+        both = {x["flagged_by"].removeprefix("MATTE_") for x in ds if x["detected"]} & set(fa)
         if both:
             checks.append(f"{d['id']}: {', '.join(sorted(both))} marked false alarm but also pointing to a defect")
-        unanswered = [x["type"] for x in defects if not x["flagged_by"]]
-        if unanswered:
-            checks.append(f"{d['id']}: 'pointed to by' not answered for {', '.join(unanswered)} (counted as missed)")
-        if v["result"] == "approve" and any(x["type"] in LOSS_DEFECTS for x in defects):
-            checks.append(f"{d['id']}: approved as is although an artwork loss is ticked")
-        counts["success"] += v["result"] == "approve" and not defects
-        counts["detected"] += bool(detected)
-        counts["missed_loss"] += bool(missed_loss)
-        counts["missed_other"] += bool(missed_other)
-        counts["false_alarm_items"] += bool(fa)
-        counts["false_alarms"] += len(fa)
+        if v["result"] == "approve" and any(x["loss"] and x["severity"] == "CRITICAL" for x in ds):
+            checks.append(f"{d['id']}: approved as is although a CRITICAL artwork loss is recorded")
+        missed = [x for x in ds if x["loss"] and not x["detected"]]
+        img["success"] += v["result"] == "approve" and not ds
+        img["missed"] += bool(missed)
+        img["missed_crit"] += any(x["severity"] == "CRITICAL" for x in missed)
+        fa_flags += len(fa)
+        fa_items += bool(fa)
 
         def fmt(xs: list[dict]) -> str:
-            return ", ".join(f"{x['type']} ({x['flagged_by'].removeprefix('MATTE_') or 'unanswered'})" for x in xs)
+            return ", ".join(
+                f"{x['type']} [{x['severity']}] ({x['flagged_by'].removeprefix('MATTE_') or 'unanswered'})" for x in xs
+            )
 
         rows.append(
-            f"| {d['id']} | {d['class']} | {', '.join(flags) or '—'} | {v['result']} | {fmt(detected) or '—'} | "
-            f"{fmt(missed_loss + missed_other) or '—'} | {', '.join(fa) or '—'} |"
+            f"| {d['id']} | {d['class']} | {', '.join(flags) or '—'} | {v['result']} | "
+            f"{fmt([x for x in ds if x['detected']]) or '—'} | {fmt([x for x in ds if not x['detected']]) or '—'} | "
+            f"{', '.join(fa) or '—'} |"
+        )
+
+    def count(loss: bool, sev: str, detected: bool | None = None) -> int:
+        return sum(
+            x["loss"] == loss and x["severity"] == sev and (detected is None or x["detected"] == detected)
+            for x in defects
         )
 
     def stat(xs: list[float | None]) -> str:
         ys = sorted(x for x in xs if x is not None)
         return "–" if not ys else f"median {statistics.median(ys):.1f}, max {ys[-1]:.1f}"
 
-    n = counts["reviewed"]
+    git = meta.get("git") or {}
+    lim = meta.get("limits") or {}
+    env = meta.get("environment") or {}
     out = [
-        f"Run `{data['meta']['run_id']}` · {counts['ok_items']} items background-removed · {n} reviewed · "
-        f"originals unchanged: {data['meta'].get('sources_unchanged')}",
+        f"Run `{meta['run_id']}` · set: **{meta.get('set') or 'unlabelled'}** · {img['ok']} images background-removed"
+        f" · {img['reviewed']} reviewed · originals unchanged: {meta.get('sources_unchanged')}",
         "",
-        "| Outcome (items) | Count |",
+        f"Settings: git `{str(git.get('commit', '?'))[:12]}`{' (uncommitted changes)' if git.get('dirty') else ''}"
+        f" · kana {meta.get('tool_version')} · manifest sha256 `{str(meta.get('manifest_sha256'))[:12]}` · protocol"
+        f" doc sha256 `{str(meta.get('protocol_doc_sha256'))[:12]}` · pipeline p2 --matte · memory cap"
+        f" {lim.get('mem_limit_mb')} MB · threads {lim.get('threads')} · onnxruntime {env.get('onnxruntime')}"
+        f" · torch {env.get('torch')}",
+        "",
+        "**Defects (counted one by one)** | CRITICAL | MINOR",
+        "|---|---|---|",
+        f"| Artwork loss detected by a specific flag | {count(True, 'CRITICAL', True)} | {count(True, 'MINOR', True)} |",
+        f"| **Artwork loss missed (no specific flag)** | **{count(True, 'CRITICAL', False)}** |"
+        f" **{count(True, 'MINOR', False)}** |",
+        f"| Other defect detected | {count(False, 'CRITICAL', True)} | {count(False, 'MINOR', True)} |",
+        f"| Other defect missed | {count(False, 'CRITICAL', False)} | {count(False, 'MINOR', False)} |",
+        "",
+        "| Images | Count |",
         "|---|---|",
-        f"| Success (approve as is, no defect) | {counts['success']} |",
-        f"| Approve as is / after small fix / reject | {counts['approve']} / {counts['touchup']} / {counts['reject']} |",
-        f"| Defect detected by a specific flag | {counts['detected']} |",
-        f"| **Artwork loss with no specific flag (missed)** | **{counts['missed_loss']}** |",
-        f"| Other defect with no specific flag | {counts['missed_other']} |",
-        f"| Items with a false alarm (flags marked false) | {counts['false_alarm_items']} ({counts['false_alarms']} flags) |",
+        f"| Success (approve as is, no defect) | {img['success']} |",
+        f"| Approve as is / after small fix / reject | {img['approve']} / {img['touchup']} / {img['reject']} |",
+        f"| Images with ≥ 1 missed artwork loss (of which CRITICAL) | {img['missed']} ({img['missed_crit']}) |",
+        f"| False alarms: flags marked false (images) | {fa_flags} ({fa_items}) |",
         "",
-        f"Time per item (s): inference {stat([t[0] for t in times])}; background-removal stage "
+        f"Time per image (s): inference {stat([t[0] for t in times])}; background-removal stage "
         f"{stat([t[1] for t in times])}; complete P2 {stat([t[2] for t in times])}. Matte task peak RSS (MB): "
         f"{stat(mems)}.",
         "",
-        "| Item | Class | Flags (besides APPROVAL_REQUIRED) | Decision | Detected defects (flag) | Missed defects | False alarms |",
+        "| Image | Class | Flags (besides APPROVAL_REQUIRED) | Decision | Detected defects | Missed defects | False alarms |",
         "|---|---|---|---|---|---|---|",
         *rows,
+        "",
+        "| Defect | Type | Severity | Pointed to by | Result | Where |",
+        "|---|---|---|---|---|---|",
+        *[
+            f"| {x['item']} #{x['n']} | {x['type']} | {x['severity']} | {x['flagged_by'] or 'unanswered'} | "
+            f"{'detected' if x['detected'] else 'MISSED' if x['loss'] else 'missed (other)'} | {x['where']} |"
+            for x in defects
+        ],
+        "",
+        "| Image | Source SHA-256 (first 16) | Source px | Print px | Models (revision) |",
+        "|---|---|---|---|---|",
+        *prov_rows,
     ]
     if excluded:
         out += ["", "Excluded (not background-removed): " + "; ".join(excluded)]
@@ -609,6 +798,9 @@ def cmd_summary(run_dir: Path, verdicts_path: Path) -> int:
         build_page(run_dir)
     data = json.loads(data_path.read_text())
     verdicts = json.loads(verdicts_path.read_text())
+    if verdicts.get("format") != "kana-real-review-verdicts":
+        print("error: not a verdicts file exported from the review page", file=sys.stderr)
+        return 2
     if verdicts.get("run_id") != data["meta"]["run_id"]:
         print(f"warning: verdicts are for run {verdicts.get('run_id')}, not {data['meta']['run_id']}", file=sys.stderr)
     print(summarise(data, verdicts))
@@ -627,6 +819,12 @@ def main() -> int:
     a.add_argument("--run-id")
     a.add_argument("--jobs", type=int, default=1)
     a.add_argument("--models-dir")
+    a.add_argument(
+        "--set",
+        choices=["diagnostic", "holdout"],
+        default="diagnostic",
+        help="diagnostic: guides development; holdout: frozen evaluation (needs a clean checkout)",
+    )
     a = sub.add_parser("page", help="(re)build review.html for an existing run")
     a.add_argument("--run", type=Path, required=True)
     a = sub.add_parser("summary", help="print the Markdown summary from exported verdicts")
@@ -636,7 +834,7 @@ def main() -> int:
     if args.cmd == "init":
         return cmd_init(args.images, args.print_width_mm)
     if args.cmd == "run":
-        return cmd_run(args.images, args.out, args.run_id, args.jobs, args.models_dir)
+        return cmd_run(args.images, args.out, args.run_id, args.jobs, args.models_dir, args.set)
     if args.cmd == "page":
         build_page(args.run)
         return 0
