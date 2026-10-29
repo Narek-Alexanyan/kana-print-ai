@@ -2,27 +2,44 @@
 
 **Issue:** #18 (T-402b). **Feature under test:** experimental, opt-in BiRefNet background removal in P2 (`kana-lab run --pipelines p2 --matte`, default model `birefnet-general-512`, 4 GB cap per task). **Tool:** `research/t402_real_review.py`.
 
-This round is a **diagnostic baseline**. It does not pass or fail anything, does not change code and does not approve any result for production. It records what the current version does on real KANA artwork, so T-402b can target real failures.
+**Status:** the acceptance criteria in §5 were **approved by the founder on 2026-10-29, before any real result was seen**. They are frozen. Any later change needs documented founder approval and must be made before the held-out set is run.
 
-## 1. Rules for this round
+Two separate image sets are used:
+
+| Set | Folder | Purpose |
+|---|---|---|
+| **Diagnostic** (10–20 images) | `dataset/real_review/` | Finds failure types and guides T-402b development. It never decides acceptance. |
+| **Held-out** (≥ 10 images, 20 preferred) | `dataset/real_holdout/` | Previously unseen. It is evaluated **once**, with frozen criteria and a frozen tool, to decide T-402b acceptance. |
+
+## 1. Rules (both sets)
 
 - **Privacy:**
-  - originals are copied by the founder into `dataset/real_review/`, which git ignores;
-  - the tool only reads them and checks their SHA-256 before and after the run;
-  - outputs go to `runs/real-review/<run-id>/`, also ignored;
-  - nothing is uploaded: the review page is a local file with no external scripts, fonts or links;
-  - the page and its images are customer data, so do not share or publish them.
-- **No ground-truth IoU:** real artwork has no verified reference mask. Only the founder's visual judgement and the tool's own measurements (flags, alpha-mass change, time, memory) are recorded.
-- **Manual approval stays mandatory:** every result is QA REVIEW (`MATTE_APPROVAL_REQUIRED`). The page records judgements; it approves nothing.
+  - originals, previews, review pages and verdict files stay on this computer, in git-ignored folders (`dataset/`, `runs/`);
+  - nothing goes into Git;
+  - no external uploads, analytics, CDN resources or paid APIs.
+- **Read-only originals:** the tool only reads them, and records and checks their SHA-256 before and after every run. It stops with an error if any of them changed.
+- **Offline:**
+  - the review page is one local file;
+  - it carries a Content-Security-Policy that blocks every network request (`default-src 'none'`, `connect-src 'none'`); only local images and its own inline code run;
+  - it loads no fonts, scripts or styles from anywhere else.
+- **No ground-truth IoU:** real artwork has no independently verified reference mask, so only the founder's judgement and the tool's own measurements (flags, alpha-mass change, time, memory) are recorded.
+- **Manual approval stays mandatory:**
+  - every background-removal result is QA REVIEW (`MATTE_APPROVAL_REQUIRED`), **regardless of test performance**;
+  - the review page records judgements and approves nothing.
 - **Fixed set:**
   - choose the images and fill in the manifest (print width, class, "must survive" notes) **before** the run;
   - do not add, remove or swap images, or change their notes, after seeing results;
-  - every image is reported, including failures and images that were skipped because they already have transparency.
-- **No code changes** to `src/` during this round. T-402b code work starts only after the founder has reviewed the results.
+  - every image is reported, including failures and images skipped because they already have transparency.
+- **Verdicts are kept as files:**
+  - browser autosave is only a convenience;
+  - the founder exports `verdicts-<run-id>.json` and keeps it next to the run (`runs/real-review/<run-id>/`);
+  - the page shows "changes not exported" until the latest state is exported, and warns before closing with unexported changes;
+  - "Show JSON" gives a copyable fallback;
+  - "Import" restores verdicts into any browser.
 
-## 2. Choosing the images (10–20)
+## 2. Choosing the images
 
-Use real past jobs whose customer sent a JPG/PNG **without transparency** that needed background removal. Aim for a mix, and include the hard cases KANA actually gets:
+Use real past jobs whose customer sent a JPG/PNG **without transparency** that needed background removal. Cover the hard cases KANA gets:
 - logos on white or plain colour;
 - designs on black (near-black details, black-on-black);
 - text-heavy artwork (Armenian, small text, thin lines);
@@ -31,82 +48,104 @@ Use real past jobs whose customer sent a JPG/PNG **without transparency** that n
 - photos;
 - busy backgrounds.
 
-Also include some easy ones, so the result is not only failures.
+Include some easy ones too. Use neutral file names: no customer names, phone numbers or order numbers.
 
-Use neutral file names: no customer names, phone numbers or order numbers. Images that already have transparency are reported as "not processed" and do not count.
+The **held-out** images must be different jobs from the diagnostic ones, and must not be looked at with the tool during development.
 
 ## 3. What gets recorded per image
 
 The tool shows, for each image:
 - the original, the transparent PNG, the result on black, on white, and the alpha mask;
 - a 1:1 loupe that shows the same spot in each view;
-- the QA flags, with an explanation of each;
-- BiRefNet inference time, background-removal stage time and complete P2 time;
-- peak memory, and how much the rules changed the alpha.
+- the QA flags, with explanations;
+- BiRefNet inference time, background-removal stage time, complete P2 time and peak memory.
 
-The founder records:
+**Provenance** is recorded per run and per image:
+- the source SHA-256, source size, print size (mm, dpi, px);
+- the model revisions (weight hashes, runtime versions) and the P2 settings;
+- the memory cap and threads;
+- the git commit (and whether the checkout had changes);
+- the manifest SHA-256 and the SHA-256 of this protocol document.
+
+The founder records **one entry per defect** (an image can have several):
 
 | Field | Values |
 |---|---|
-| Decision | approve as is · approve after a small manual fix · reject (redo by hand) |
-| Defects seen (tick each) | **artwork loss:** part missing · thin lines/small text lost · design made semi-transparent · intentional white removed · glow/shadow cut. **Other:** background left (incl. filled counters) · halo/fringe · other |
-| For each defect: "pointed to by" | a specific flag on that image, `MATTE_BUSY_BACKGROUND` (generic), or "no flag" |
-| For each flag | points to a real problem · false alarm |
-| Notes | free text, no customer names |
+| Type | **artwork loss:** part missing · thin lines/small text lost · design made semi-transparent · intentional white removed · glow/shadow cut. **Other:** background left (incl. filled counters) · halo/fringe · other |
+| Severity | **CRITICAL:** missing text, logo elements, important lines, intentional details, or a substantial transparency error. **MINOR:** a small edge defect that does not materially change the artwork |
+| Pointed to by | a specific flag on that image · `MATTE_BUSY_BACKGROUND` (generic) · "no flag (missed)" |
+| Where / what | short text, e.g. "small text under logo" |
 
-## 4. Definitions (fixed now, before results)
+Per image, the founder also records:
+- **Decision:** approve as is · approve after a small manual fix · reject (redo by hand). This records the reviewer's opinion, not a production approval.
+- **Each flag:** points to a real problem · false alarm.
+- **Notes:** free text, no customer names.
+
+## 4. Definitions
 
 - **Specific flags:** `MATTE_DROPPED_ARTWORK`, `MATTE_REMOVED_KEPT_AREA`, `MATTE_SOFT_AREA`, `MATTE_DARK_RESTORED`.
   - `MATTE_APPROVAL_REQUIRED` is on every result.
   - `MATTE_BUSY_BACKGROUND` only says that no colour check ran.
-  - Neither of those two counts as detecting a defect.
-- **Success:** decision "approve as is" and no defect ticked.
-- **Detected defect:** a ticked defect that a specific flag points to.
-- **Missed artwork loss:** a ticked artwork-loss defect (incl. glow/shadow cut) with no specific flag pointing to it. Restoring glows is M6, but *detecting* their loss is in scope.
+  - **Neither counts as specific detection.**
+- **Detected defect:** a defect that a specific flag points to.
+- **Missed artwork loss:** an artwork-loss defect (incl. glow/shadow cut) with no specific flag pointing to it. Counted **per defect**, and reported by severity. Restoring glows is M6, but *detecting* their loss is in scope.
 - **Missed other defect:** background left, a halo, or other, with no specific flag.
-- **False alarm:** a flag the founder marks "false alarm".
-- **Unanswered or contradictory entries** are listed by the summary, never silently resolved. An unanswered "pointed to by" counts as missed.
+- **False alarm:** a flag the founder marks "false alarm". Reported per flag and per image.
+- **Success:** decision "approve as is" with no defect recorded.
+- **Incomplete or contradictory entries take the conservative reading and are listed by the summary:**
+  - a missing severity counts as CRITICAL;
+  - a missing "pointed to by" counts as missed;
+  - a missing type counts as artwork loss;
+  - also listed: a flag marked false alarm while pointing to a defect, and "approve as is" with a CRITICAL loss.
 
-## 5. Proposed adjustments to the #18 acceptance criteria (pending founder approval)
+## 5. Acceptance criteria for the real-artwork part of T-402b (approved 2026-10-29)
 
-These are proposed **before** any real result is seen. Nothing is changed in #18 until the founder approves.
+1. **Diagnosis and acceptance are separate:**
+   - the 10–20 diagnostic images are used only for diagnosis and development guidance;
+   - acceptance is decided on the previously unseen held-out set (≥ 10 images, 20 preferred).
+2. **"Missed artwork loss"** is defined as in §4, counted per defect. In #18, "≥ 0.2% of the artwork" applies only to the synthetic sets, which have exact masks.
+3. **Target on the held-out set: 0 missed artwork losses**, counted per defect, at any severity. CRITICAL and MINOR are reported separately.
+   - **Statistical strength:** 0 of 10 images only shows, at 95% confidence, that the true per-image miss rate is below about 26% (0 of 20: below about 14%).
+   - It is a gate for T-402b, not evidence of production safety.
+4. **False alarms and severities are recorded:**
+   - a false-alarm target for the held-out set may be set after the diagnostic round, but before the held-out run;
+   - **no threshold is tuned on the held-out set.**
+5. **Robustness:** every image either completes under the 4 GB cap or fails with a clear error code (e.g. `MEMORY_LIMIT`), with no crash and no silent output. Time and peak memory are reported per image.
+6. **Freezing the held-out run:**
+   - the criteria are frozen before the run;
+   - the tool refuses a held-out run (`--set holdout`) on a checkout with uncommitted changes;
+   - the git commit, the protocol document's SHA-256, each image's SHA-256, the print size, the model revision and the processing settings are recorded.
+   - The held-out set is run once. A re-run (for example after a crash) is reported together with the first run, not instead of it.
+7. **Privacy and offline operation** as in §1.
+8. **Every background-removal result keeps requiring manual approval**, regardless of test performance.
 
-1. **Separate diagnosis from acceptance.**
-   - This round is diagnostic: it guides the fixes.
-   - The T-402b real-artwork criterion is then checked on a **fresh set of ≥ 10 images** (≥ 20 preferred), never used during development and reviewed with this same protocol.
-   - Otherwise the fixes would be tuned to the images they are judged on.
-2. **Define "missed loss" as in §4.** In #18, "≥ 0.2% of the artwork" only applies to the synthetic sets, because real artwork has no reference mask.
-3. **Keep the target of "0 missed artwork losses" on the fresh set, and state its strength.**
-   - 0 of 10 only shows, at 95% confidence, that the true miss rate is below about 26%; 0 of 20, below about 14%.
-   - So it is a gate for T-402b, not evidence of production safety.
-4. **Add false alarms as a measured quantity.**
-   - This round reports them only.
-   - A target for the fresh set (for example a maximum share of reviewed items with a false-alarm flag) is set **after this round and before the fresh set is run**.
-5. **Add robustness:** every image either completes under the 4 GB cap or fails with a clear error code (for example `MEMORY_LIMIT`), with no crash and no silent output. Time and peak memory are reported per image.
-6. **Unchanged:**
-   - manual approval for every result;
-   - opt-in only;
-   - P2 without `--matte` unchanged;
-   - no automatic raising of the memory limit;
-   - no PyTorch for matting.
+**Unchanged:**
+- opt-in only;
+- P2 without `--matte` unchanged;
+- no automatic raising of the memory limit;
+- no PyTorch for matting;
+- the synthetic criteria in #18.
 
 ## 6. Limits of this review
 
 - **Screen only:** this is not a print validation. Print effects (white underbase, halo on a garment) need a separate print test.
-- **One reviewer:** results depend on the founder's judgement. A second reviewer for disputed images is recommended for the acceptance set.
-- **Small sample:** 10–20 images are enough to find failure types, not to measure rates precisely (see §5.3).
+- **One reviewer:** results depend on the founder's judgement. A second reviewer for disputed images is recommended for the held-out set.
+- **Small sample:** 10–20 images find failure types; they do not measure rates precisely (§5.3).
 - **Calibration:** flags are not calibrated (`QA.calibrated = false`).
 
-## 7. Steps
+## 7. After a review
 
-See the commands in §8. After the review:
-1. The founder exports `verdicts-<run-id>.json` from the page.
-2. `summary` prints a Markdown table that contains only image IDs, classes, flags, decisions and timings, with no images and no customer names.
-3. With the founder's approval, that table goes into `docs/research/t402_real_review_results.md`.
+1. The founder exports `verdicts-<run-id>.json` and moves it into `runs/real-review/<run-id>/`.
+2. `summary` prints Markdown with:
+   - per-defect and per-image counts by severity;
+   - timings;
+   - the provenance table (hashes, print sizes, model revisions);
+   - IDs only, with no images and no customer names.
+3. With the founder's approval, the summary goes into `docs/research/t402_real_review_results.md`.
 
-## 8. Commands
+## 8. Commands (from the repository root)
 
-Run from the repository root:
+**Diagnostic round:**
 
 ```bash
 # 1. Copy (do not move) the chosen images into the private folder, then make them read-only
@@ -114,14 +153,24 @@ mkdir -p dataset/real_review
 cp /path/to/chosen/*.jpg /path/to/chosen/*.png dataset/real_review/
 find dataset/real_review -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) -exec chmod a-w {} +
 
-# 2. Draft the manifest, then edit print_width_mm, class and notes per image (before running)
-uv run python research/t402_real_review.py init --images dataset/real_review --print-width-mm 280
+# 2. Draft the manifest; edit print_width_mm, class and notes per image before running
+.venv/bin/python research/t402_real_review.py init --images dataset/real_review --print-width-mm 280
 
 # 3. Run (all local; about 20 s to 2 min per image; 4 GB per item)
-uv run python research/t402_real_review.py run --images dataset/real_review --run-id round1
+.venv/bin/kana-lab doctor            # should show "matte runtime available"
+.venv/bin/python research/t402_real_review.py run --images dataset/real_review --run-id round1
 
-# 4. Open runs/real-review/round1/review.html in a browser, review each image, click "Export verdicts (JSON)"
+# 4. Open runs/real-review/round1/review.html, review each image, click "Export verdicts (JSON)"
+mv ~/Downloads/verdicts-round1.json runs/real-review/round1/
 
-# 5. Print the summary
-uv run python research/t402_real_review.py summary --run runs/real-review/round1 --verdicts ~/Downloads/verdicts-round1.json
+# 5. Summary
+.venv/bin/python research/t402_real_review.py summary --run runs/real-review/round1 \
+    --verdicts runs/real-review/round1/verdicts-round1.json
+```
+
+**Held-out evaluation** (later, after T-402b development, from a clean committed checkout):
+
+```bash
+.venv/bin/python research/t402_real_review.py init --images dataset/real_holdout --print-width-mm 280   # then edit
+.venv/bin/python research/t402_real_review.py run --images dataset/real_holdout --run-id holdout1 --set holdout
 ```
