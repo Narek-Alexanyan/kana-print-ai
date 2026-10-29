@@ -80,6 +80,12 @@
   - the run is skipped cleanly without weights.
 - **Tests:** synthetic fixtures with known ground-truth alpha; memory test; skip test.
 - **Dependencies:** T-401.
+- **As delivered (PR for #8, 2026-10-29):** see ADR-16 and `docs/research/birefnet_t402.md`. Changes from this card:
+  - ONNX exports from the author's GitHub release instead of Hugging Face (no remote code);
+  - the whole image at the model's input size plus a full-resolution guided filter, no tiling (tiles break BiRefNet's whole-image object decision);
+  - the matting variant is registered but not routed (worse on graphics);
+  - provisional default `birefnet-general-512`, the only variant under 4 GB;
+  - C2 acceptance met by the default model; the 1024 model misses C2 and is flagged REVIEW.
 
 ### T-403 — isnet-anime matte adapter · [#9](https://github.com/Narek-Alexanyan/kana-print-ai/issues/9)
 - **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.

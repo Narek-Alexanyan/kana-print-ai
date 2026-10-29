@@ -174,6 +174,24 @@ Statuses:
 - **Evidence:** the Maintop edge test (art touching all canvas edges vs a 5 mm margin) printed identically. The round-1 "missing top-right" was caused by a test crop.
 - **Revisit:** only if a print shows edge loss on another printer or profile.
 
+### ADR-16 — Background removal for opaque sources (T-402)
+- **Status:** Proposed (2026-10-29). The founder confirms the default model after tests on real customer artwork.
+- **Decision:**
+  - **Runtime:** BiRefNet from the author's ONNX exports (GitHub release `v1`, MIT), on onnxruntime CPU. Weights are pinned by URL, size and SHA-256. No torch and no model-repo Python code (the Hugging Face repos need `trust_remote_code`).
+  - **Provisional default `birefnet-general-512`:** it is the only BiRefNet variant measured under the 4 GB task cap. The 4 GB cap stays.
+    - `birefnet-general` (1024) peaks at ~8.2 GB, so it is an opt-in run option (`--matte-model`, with `--mem-limit-mb 10240`), not a default.
+    - The tiny variant (~7.0 GB) and the matting variant (logo IoU 0.25) are evaluation-only.
+  - **Isolated matte task:** P2 runs the matte as its own capped subprocess after super-resolution, on the print-size pixels. With torch in the same process, the 512 model exceeded the 4 GB address-space cap.
+  - **Model-independent rules, with flags instead of silent fixes** (`kana_engine.matte`):
+    - The rules may only change alpha where the colours prove it: anti-halo on plain backgrounds, and the dark guard for enclosed near-black artwork.
+    - Everything uncertain is kept as the model decided and raises a `MATTE_*` warning, so the item goes to REVIEW: dropped artwork, removed kept area, busy background, wide soft area, large dark restore.
+    - Restoring dropped artwork automatically is off: it turned glows into opaque fog.
+- **Evidence:** `docs/research/birefnet_t402.md` (memory, speed, tuning fixtures, held-out set).
+- **Revisit:**
+  - after the first real customer artwork batch (default model, review thresholds);
+  - if a memory-efficient export of BiRefNet's deformable-convolution decoder becomes available (it is what needs 6+ GB at 1024);
+  - when T-403 (isnet-anime) adds a second matte model.
+
 ## Required experiments (index)
 
 | ID | Experiment | Settles | Cost | Owner |

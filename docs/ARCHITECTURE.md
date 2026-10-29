@@ -1,6 +1,6 @@
 # KANA Print AI — Architecture
 
-**Status:** living document; describes what is built and the agreed plan · **Last updated:** 2026-10-27 (R0)
+**Status:** living document; describes what is built and the agreed plan · **Last updated:** 2026-10-29 (T-402)
 **Related:** `SPEC.md` (product), `ADRS.md` (decisions), `ROADMAP.md` (order), `BACKLOG.md` (tasks), `R0_ARCHITECTURE_AUDIT.md`
 
 > SPEC §14 deliverable mapping: `ARCHITECTURE.md` = this file; `DECISIONS.md` = `ADRS.md`; `TASKS.md` = `BACKLOG.md`.
@@ -41,6 +41,10 @@ src/kana_engine/
     protocols.py    one interface per role: Upscaler, Matter, Vectorizer
     weights.py      download + SHA-256 verification of pinned weights
     realesrgan.py   RealESRGAN (Upscaler): load() checks licence/runtime/weights; torch/spandrel, extra `sr`
+    birefnet.py     BiRefNet (Matter): author's ONNX exports on onnxruntime CPU, extra `matte`; whole image at the
+                    model's input size (512 or 1024), then a guided filter rebuilds the alpha at full resolution
+  matte.py        shared matte step for opaque sources (T-402): load_matter(), anti-halo and dark-guard rules,
+                  MATTE_* review findings; never changes RGB, never silently restores or removes artwork
   prepress.py     W1 from transparency = Photoshop "Contract by r px" (disk erosion, soft edges kept)
   qa.py           L1 technical checks, fidelity metrics, alpha health, detail crops
   tiff/           Photoshop-compatible spot-channel TIFF (Maintop W1 path)
@@ -58,8 +62,14 @@ src/kana_engine/
 **Import rules** (enforced by `tests/test_architecture.py`):
 - `core` imports nothing from the package.
 - `adapters`, `prepress`, `qa` and `tiff` use `core` (`tiff` may also use `prepress`), never `lab` or `cli`.
+- `matte` uses `core` and `adapters`; nothing below it (`core`, `adapters`, `prepress`, `qa`) imports it.
 - `lab` may use everything except `cli`.
-- Importing the product path (`tiff.make`, `prepress`, `qa`) does not load the lab or torch.
+- Importing the product path (`tiff.make`, `prepress`, `qa`, `matte`) does not load the lab or torch.
+
+**P2 for sources without transparency (T-402):** Real-ESRGAN, then Lanczos to the print size, then a separate
+`matte` worker task (onnxruntime only, its own 4 GB cap) computes the alpha on the pixels that will be printed.
+The split is required: with torch in the same process, BiRefNet-512 exceeded the 4 GB address-space cap.
+Measurements and limits: `docs/research/birefnet_t402.md`.
 
 **Product path today:** `kana-lab tiff make art.png --icc-from shop.tif --width-mm N --choke-px r --out job.tif`. This is Maintop-tested: G1 printing passed; see `docs/research/reference_tiff_kenzo.md`.
 
@@ -82,6 +92,7 @@ mm choke) · export (png, tiff_spot; later pdf, gang) · qa (L1, L2 findings) ·
 
 **As built (T-401, #7):**
 - Every adapter has a registry entry with a `role` (`upscale | matte | vectorize`) and implements that role's protocol in `adapters/protocols.py`. Inference works on uint8 numpy arrays, with no file or network access.
+- Matte adapters return the model's raw alpha; model-independent rules and review flags live in `kana_engine.matte`, so a new matte model (T-403) gets them for free. Changing the default model is one line (`lab/pipelines.py` `DEFAULT_MATTE_MODEL`) or a run option (`--matte-model`).
 - A classmethod `load(...)` does `require_adapter(id, role=…)` (licence and role check), then checks runtime and weights. It raises `ADAPTER_UNAVAILABLE` (reported as `skipped`) when something is missing.
 - `version()` returns provenance (weights hash + runtime versions); results record the role.
 
