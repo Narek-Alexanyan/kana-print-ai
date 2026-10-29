@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 # Local super-resolution (Real-ESRGAN via spandrel). Install torch CPU wheels with:
 #   pip install -e ".[sr]" --extra-index-url https://download.pytorch.org/whl/cpu
-sr = ["torch>=2.4", "spandrel>=0.4"]
+sr = ["torch>=2.4", "spandrel>=0.4", "torchvision"]  # torchvision listed only to pin it to the CPU index
 dev = ["pytest>=8", "jsonschema>=4.22", "ruff>=0.15", "mypy>=1.18", "types-PyYAML"]
 
 [project.scripts]
@@ -45,6 +45,7 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }  # spandrel imports it; must match the CPU torch build
 
 [tool.ruff]
 line-length = 120
