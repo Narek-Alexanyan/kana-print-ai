@@ -17,6 +17,7 @@ onnxruntime runs a static graph, so no third-party Python code from the model re
 from __future__ import annotations
 
 import importlib.util
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -134,6 +135,7 @@ class BiRefNet:
         self.weights = weights
         self._session = session
         self._threads = 0
+        self.last_timing: dict[str, float] = {}  # session_load_s (first call only), inference_s, refine_s
 
     @classmethod
     def load(cls, adapter_id: str, models_dir: Path, allow_non_commercial: bool = False) -> BiRefNet:
@@ -162,6 +164,7 @@ class BiRefNet:
             return self._session
         import onnxruntime as ort
 
+        t0 = time.perf_counter()
         so = ort.SessionOptions()
         so.intra_op_num_threads = max(1, threads)
         so.inter_op_num_threads = 1
@@ -180,6 +183,7 @@ class BiRefNet:
                 ) from e
             raise KanaError(ErrorCode.ADAPTER_ERROR, f"cannot load weights {self.weights.name}: {e}", "matte") from e
         self._session, self._threads = sess, threads
+        self.last_timing["session_load_s"] = time.perf_counter() - t0
         return sess
 
     def coarse(self, rgb: np.ndarray, *, threads: int) -> np.ndarray:
@@ -188,12 +192,14 @@ class BiRefNet:
         shape = sess.get_inputs()[0].shape
         size = shape[-1] if isinstance(shape[-1], int) and shape[-1] > 0 else INPUT_SIZE
         x = preprocess(rgb, size)
+        t0 = time.perf_counter()
         try:
             outs = sess.run(None, {sess.get_inputs()[0].name: x})
         except Exception as e:
             if _is_alloc_failure(str(e)):
                 raise KanaError(ErrorCode.MEMORY_LIMIT, f"BiRefNet inference ran out of memory: {e}", "matte") from e
             raise KanaError(ErrorCode.ADAPTER_ERROR, f"BiRefNet inference failed: {e}", "matte") from e
+        self.last_timing["inference_s"] = time.perf_counter() - t0  # the network only
         pred = np.asarray(outs[-1], dtype=np.float32)  # last output = finest prediction
         if pred.ndim != 4 or pred.shape[:2] != (1, 1):
             raise KanaError(ErrorCode.ADAPTER_ERROR, f"unexpected BiRefNet output shape {pred.shape}", "matte")
@@ -205,9 +211,11 @@ class BiRefNet:
             raise KanaError(ErrorCode.INTERNAL, f"matte expects HxWx3 uint8, got {rgb.shape} {rgb.dtype}", "matte")
         cv2.setNumThreads(max(1, threads))
         p = self.coarse(rgb, threads=threads)
+        t0 = time.perf_counter()
         q = guided_upsample(p, rgb)
         alpha = np.empty(q.shape, np.uint8)
         np.multiply(q, 255.0, out=q)
         np.rint(q, out=q)
         alpha[:] = q
+        self.last_timing["refine_s"] = time.perf_counter() - t0  # full-resolution guided filter
         return alpha

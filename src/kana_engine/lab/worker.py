@@ -102,7 +102,15 @@ def _matte_task(task: dict, limits) -> dict:
     res = matte_opaque(rgb, matter, threads=limits.threads)
     del rgb
     pyvips.Image.new_from_array(res.alpha).pngsave(task["alpha_out"], compression=1)
-    return {"adapter": matter.info.to_dict(matter.version()), "notes": res.notes(), "findings": res.findings}
+    timing = {k: round(v, 3) for k, v in getattr(matter, "last_timing", {}).items()}
+    timing["rules_s"] = round(res.rules_s, 3)
+    return {
+        "adapter": matter.info.to_dict(matter.version()),
+        "notes": res.notes(),
+        "findings": res.findings,
+        "review": res.review(),
+        "timing": timing,
+    }
 
 
 def _pipeline_task(task: dict, limits) -> dict:
@@ -176,6 +184,7 @@ def _pipeline_task(task: dict, limits) -> dict:
             "detail": rel("detail.png"),
             "detail_src": rel("detail_src.png"),
             "output": rel("output.png"),
+            **{k: rel(v) for k, v in outcome.files.items()},
         },
     }
 

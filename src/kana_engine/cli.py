@@ -28,6 +28,11 @@ def _cmd_run(a: argparse.Namespace) -> int:
         threads=a.threads or d.threads,
     )
     pipelines = [p.strip() for p in a.pipelines.split(",") if p.strip()]
+    matte_model = None
+    if a.matte or a.matte_model:
+        from kana_engine.lab.pipelines import DEFAULT_MATTE_MODEL
+
+        matte_model = a.matte_model or DEFAULT_MATTE_MODEL
     try:
         result, run_dir = run(
             Path(a.manifest),
@@ -38,7 +43,7 @@ def _cmd_run(a: argparse.Namespace) -> int:
             jobs=a.jobs,
             run_id=a.run_id,
             allow_non_commercial=a.allow_non_commercial,
-            matte_model=a.matte_model,
+            matte_model=matte_model,
         )
     except KanaError as e:
         print(f"error: {e.code}: {e.message}", file=sys.stderr)
@@ -237,8 +242,14 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--max-input-mb", type=float)
     r.add_argument("--allow-non-commercial", action="store_true", help="research only: permit NC-licensed adapters")
     r.add_argument(
+        "--matte",
+        action="store_true",
+        help="EXPERIMENTAL: P2 removes the background of sources without transparency (off by default); "
+        "every result needs manual approval",
+    )
+    r.add_argument(
         "--matte-model",
-        help="P2 background removal for opaque sources (default: birefnet-general-512; "
+        help="background-removal model; implies --matte (default birefnet-general-512; "
         "birefnet-general needs --mem-limit-mb 10240)",
     )
     r.set_defaults(fn=_cmd_run)

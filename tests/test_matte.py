@@ -209,7 +209,7 @@ def test_busy_background_keeps_the_model_answer():
     model[50:150, 50:150] = 255
     res = M.matte_opaque(rgb, FakeMatter(model), threads=1)
     assert res.background is None and (res.alpha == model).all()
-    assert [f["code"] for f in res.findings] == ["MATTE_BUSY_BACKGROUND"]
+    assert [f["code"] for f in res.findings] == ["MATTE_APPROVAL_REQUIRED", "MATTE_BUSY_BACKGROUND"]
 
 
 # --- rule 2: dark guard ------------------------------------------------------------------------------------
@@ -302,3 +302,54 @@ def test_load_matter_rejects_non_matte_ids(tmp_path):
 
     with pytest.raises(KanaError):
         M.load_matter("lanczos3", tmp_path)
+
+
+# --- merge-readiness: approval and no silent damage --------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", ["logo", "c2", "glow", "busy"])
+def test_every_result_requires_manual_approval(case):
+    """Even a perfect model answer never comes out PASS: AI background removal is experimental."""
+    if case == "logo":
+        rgb, gt = flat_logo(400)
+    elif case == "c2":
+        rgb, _, _ = black_bg_design(300)
+        gt = (rgb.max(axis=2) > 0).astype(np.uint8) * 255
+    elif case == "glow":
+        rgb, gt = _glow(300)
+    else:
+        rng = np.random.default_rng(5)
+        rgb = rng.integers(0, 255, (100, 100, 3), dtype=np.uint8)
+        gt = np.full((100, 100), 255, np.uint8)
+    res = M.matte_opaque(rgb, FakeMatter(gt), threads=1)
+    assert res.findings[0]["code"] == "MATTE_APPROVAL_REQUIRED" and res.findings[0]["severity"] == "warning"
+    assert res.review()["status"].startswith("manual approval required")
+
+
+@pytest.mark.parametrize("ink", [(255, 170, 40), (0, 0, 0)])
+def test_correctly_kept_glow_or_shadow_on_white_is_barely_touched(ink):
+    """Merge review finding: the rules used to erase a correct glow's faint tail on white (-7.8 % alpha mass)."""
+    rgb, gt = _glow(600, bg=(255, 255, 255)) if ink != (0, 0, 0) else _shadow_on_white()
+    res = M.matte_opaque(rgb, FakeMatter(gt), threads=1)
+    drop = np.clip(gt.astype(int) - res.alpha, 0, None)
+    assert drop.max() <= 6  # only pixels within BG_NOISE of the background colour (true alpha < ~2 %)
+    assert res.alpha_removed < 0.03 and res.alpha_added == 0  # measured: glow 1.7 %, soft shadow 2.4 %
+
+
+def test_correct_counters_and_black_details_are_not_changed():
+    rgb, gt = flat_logo(1600)  # letter counters (A, Armenian letters) and dark text
+    res = M.matte_opaque(rgb, FakeMatter(gt), threads=1)
+    counters = (gt == 0) & ~M._border_connected(gt < 128)
+    assert counters.sum() > 1000 and (res.alpha[counters] == 0).all()
+    rgb, ring, stripes = black_bg_design(600)
+    gt = np.zeros(ring.shape, np.uint8)
+    cv2.circle(gt, (300, 300), 216, 255, -1, cv2.LINE_AA)
+    res = M.matte_opaque(rgb, FakeMatter(gt), threads=1)
+    assert (res.alpha[stripes > 0] == 255).all()
+    assert (res.alpha[ring > 0] == gt[ring > 0]).all()  # near-black ring left exactly as the model kept it
+
+
+def _shadow_on_white(n=600):
+    yy, xx = np.mgrid[0:n, 0:n]
+    shadow = (140 * np.exp(-((xx - n / 2) ** 2 + (yy - n / 2) ** 2) / (2 * (n / 8) ** 2))).astype(np.uint8)
+    return compose([(shadow, (0, 0, 0))], (255, 255, 255), (n, n))

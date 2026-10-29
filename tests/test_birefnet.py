@@ -202,9 +202,9 @@ REAL_FULL = pytest.mark.skipif(not _have("birefnet-general"), reason="onnxruntim
 
 
 def test_default_matte_model_is_the_measured_candidate():
-    from kana_engine.lab.pipelines import DEFAULT_MATTE_MODEL, MATTE_MODEL_BY_CLASS
+    from kana_engine.lab.pipelines import DEFAULT_MATTE_MODEL
 
-    assert DEFAULT_MATTE_MODEL == DEFAULT and not MATTE_MODEL_BY_CLASS
+    assert DEFAULT_MATTE_MODEL == DEFAULT
 
 
 @pytest.fixture(scope="module")

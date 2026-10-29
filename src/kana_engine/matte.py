@@ -6,12 +6,19 @@ Principle: never silently remove or invent customer artwork. A rule may change t
 the pixel colours prove it (anti-halo, dark guard). Where the model and the colours disagree and neither can
 be proven right, the model's answer is kept and the result is flagged REVIEW.
 
+EXPERIMENTAL: every result carries MATTE_APPROVAL_REQUIRED, so QA can never mark AI background removal PASS.
+A person approves it (on black and white backgrounds) before DTF production. The specific MATTE_* flags say
+what to look at first; their absence does not mean the result is correct.
+
 Rules (each switchable in MatteRules):
 1. Anti-halo (plain backgrounds only: the border background is one colour, within BG_UNIFORM_TOL).
    Next to the background, alpha cannot exceed the colour mix: how far the pixel is from the background
    colour compared with the nearest ink. For anti-aliased flat art this is the true coverage, so the faint
    outline a model leaves around letters goes, and gaps between small letters open up where the model saw
-   one blob. It only lowers alpha, and never on near-black pixels (C2 rule). Measured: no change on glows.
+   one blob. It only lowers alpha, and never on near-black pixels (C2 rule). Pixels of exactly the background
+   colour (within BG_NOISE) go to 0; graded tints keep proportional alpha. Measured on correctly kept glows
+   and soft shadows on white: at most 5/255 per pixel and 1.7 % of the alpha mass are removed (only pixels
+   within BG_NOISE of the background colour); on black backgrounds nothing.
 2. Dark guard (every image): near-black pixels the model dropped that are enclosed by kept pixels (they do
    not reach the image border) are put back. Black that reaches the border may be background. On a plain
    background, pixels of the background colour are never put back (on a dark-grey background they are
@@ -28,6 +35,7 @@ RGB is never changed here. Colour decontamination and alpha policy for glows are
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -78,7 +86,27 @@ class MatteResult:
     dropped: int = 0  # non-background-coloured pixels made transparent, beyond the edge band (flag only)
     restored: int = 0  # pixels restored by rule 3 (only with MatteRules.restore_dropped)
     soft: int = 0  # final pixels with 5-95 % alpha in wide soft regions (not just anti-aliased edges)
+    alpha_removed: float = 0.0  # share of the model's alpha mass the rules removed
+    alpha_added: float = 0.0  # share of the model's alpha mass the rules added (dark guard, restore option)
+    rules_s: float = 0.0  # time spent on the rules and checks (not the model)
     findings: list[dict] = field(default_factory=list)  # {"severity", "code", "message"}, as in kana_engine.qa
+
+    def review(self) -> dict:
+        """Everything a reviewer needs except the pixels (written as matte_review.json by P2)."""
+        return {
+            "status": "manual approval required (experimental AI background removal)",
+            "background": self.background,
+            "pixels": {
+                "removed_kept": self.removed,
+                "dark_restored": self.dark_restored,
+                "dropped_non_background": self.dropped,
+                "restored": self.restored,
+                "wide_soft": self.soft,
+            },
+            "alpha_mass_change": {"removed": round(self.alpha_removed, 5), "added": round(self.alpha_added, 5)},
+            "rules_s": round(self.rules_s, 3),
+            "findings": self.findings,
+        }
 
     def notes(self) -> list[str]:
         out = []
@@ -96,6 +124,8 @@ class MatteResult:
             out.append(
                 f"{self.dropped} non-background-coloured pixels were made transparent (left as the model decided)"
             )
+        if self.alpha_removed or self.alpha_added:
+            out.append(f"rules changed the model's alpha mass by -{self.alpha_removed:.2%} / +{self.alpha_added:.2%}")
         return out
 
 
@@ -153,7 +183,6 @@ def _colour_mix(d: np.ndarray, k: np.ndarray) -> np.ndarray:
     mix = (d.astype(np.float32) - BG_NOISE) / (np.maximum(d_ink, BG_CLEAR).astype(np.float32) - BG_NOISE)
     np.clip(mix, 0.0, 1.0, out=mix)
     out = np.rint(mix * 255).astype(np.uint8)
-    out[d_ink < BG_CLEAR] = 0  # no ink nearby: faint tints are background
     return out
 
 
@@ -222,9 +251,17 @@ def removed_artwork(alpha: np.ndarray, d: np.ndarray) -> np.ndarray:
 def matte_opaque(rgb: np.ndarray, matter: Matter, *, threads: int, rules: MatteRules = DEFAULT_RULES) -> MatteResult:
     """Alpha for an opaque HxWx3 uint8 source: the model's answer, the rules above, and review findings."""
     alpha = matter.matte(rgb, threads=threads)
+    t0 = time.perf_counter()
+    model_alpha = alpha.copy()
     model_kept = alpha >= 128
     bg = background_colour(rgb, alpha)
     res = MatteResult(alpha, None if bg is None else "#{:02x}{:02x}{:02x}".format(*bg.tolist()))
+    res.findings.append(
+        _warn(
+            "MATTE_APPROVAL_REQUIRED",
+            "experimental AI background removal: approve on black and white backgrounds before DTF production",
+        )
+    )
     n_px = alpha.size
     d: np.ndarray | None = None
     if bg is None:
@@ -280,4 +317,10 @@ def matte_opaque(rgb: np.ndarray, matter: Matter, *, threads: int, rules: MatteR
                 "large semi-transparent area (glow, shadow or soft edge): check on black and white garments",
             )
         )
+    diff = alpha.astype(np.int32) - model_alpha
+    mass = max(1, int(model_alpha.sum(dtype=np.int64)))
+    res.alpha_removed = float(-diff[diff < 0].sum(dtype=np.int64)) / mass
+    res.alpha_added = float(diff[diff > 0].sum(dtype=np.int64)) / mass
+    del diff, model_alpha
+    res.rules_s = time.perf_counter() - t0
     return res
