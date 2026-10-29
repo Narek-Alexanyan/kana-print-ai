@@ -14,7 +14,7 @@ Order of work, status, and what each step depends on. Task-level detail lives in
 | E2 | Maintop experiment at the RIP PC (founder) | **Done** (rounds 1–2) | `reference_tiff_kenzo.md` §Maintop rounds |
 | **G1** | TIFF gate | **Pending one formal item** (see below) | — |
 | R0 | Repository foundation: git, CI, lock, restructure, docs | **Done locally**; GitHub push awaits founder login and approval | `R0_ARCHITECTURE_AUDIT.md` |
-| M4 | Remaining local adapters + class routing | **Next** | `BACKLOG.md` T-401 … T-406 |
+| M4 | Remaining local adapters + class routing | **In progress**: T-401 merged; T-402 in review (BiRefNet, provisional 512 default) | `BACKLOG.md` T-401 … T-406 |
 | M5 | Dataset manifest with consent + 20 items | Blocked on founder data (QUESTIONS Q3) | — |
 | G0 | Harness gate | After M4 + M5 | — |
 | M6 | Prepress module: W presets, mm choke, decontamination, previews, swatch card | Planned | — |

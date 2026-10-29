@@ -243,6 +243,12 @@
           "title": "Max Sr Input Pixels",
           "type": "integer"
         },
+        "max_matte_input_pixels": {
+          "default": 20000000,
+          "description": "Largest source fed to background removal (memory measured at this size)",
+          "title": "Max Matte Input Pixels",
+          "type": "integer"
+        },
         "mem_limit_mb": {
           "default": 4096,
           "description": "Per-task address-space cap for the worker subprocess",

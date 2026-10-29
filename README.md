@@ -33,7 +33,14 @@ virtualenv .venv          # or: python3 -m venv .venv  (needs the python3-venv p
 
 # Optional: local Real-ESRGAN (CPU, ~200 MB download) for pipeline p2
 .venv/bin/pip install -e ".[sr]" --extra-index-url https://download.pytorch.org/whl/cpu
-.venv/bin/kana-lab models fetch all      # ~85 MB, SHA-256 verified
+.venv/bin/kana-lab models fetch realesrgan-x4plus      # ~67 MB, SHA-256 verified
+.venv/bin/kana-lab models fetch realesrgan-x4plus-anime-6b
+
+# Optional: local background removal (BiRefNet ONNX, onnxruntime CPU) for opaque sources in p2
+.venv/bin/pip install -e ".[matte]"
+.venv/bin/kana-lab models fetch birefnet-general-512   # ~940 MB, provisional default (fits the 4 GB cap)
+.venv/bin/kana-lab models fetch birefnet-general       # ~973 MB, optional 1024 model (needs ~10 GB cap)
+# `models fetch all` also downloads the evaluation-only variants (birefnet-lite, birefnet-matting): ~3.2 GB in total
 
 .venv/bin/kana-lab doctor                # shows versions, SR runtime, weights, Armenian text rendering
 ```
@@ -63,6 +70,8 @@ Useful options for `run`:
 | `--timeout-s` | 600 | Wall-clock limit per task |
 | `--threads` | 4 | Threads per task (libvips, torch, OpenCV) |
 | `--max-input-mp` / `--max-input-mb` | 60 / 256 | Source rejection limits, checked from the header before decoding |
+| `--matte` | off | **EXPERIMENTAL.** P2 also removes the background of sources without transparency. Without it P2 is unchanged. Every result is REVIEW (manual approval before DTF production) |
+| `--matte-model` | `birefnet-general-512` | Background-removal model; implies `--matte`. `birefnet-general` (1024) peaks at ~8.2 GB: use it with `--mem-limit-mb 10240` |
 
 Global options: `-v` (progress logs), `-vv` (debug), `--log-json` (JSON lines on stderr). Errors print one
 `error:` line and exit with code 2.
@@ -139,7 +148,12 @@ runs/<run-id>/
 
 ## What the QA status means (lab)
 
-- **PASS / REVIEW / FAIL** comes only from Level-1 technical checks:
+- **PASS / REVIEW / FAIL** comes only from Level-1 technical checks and background-removal review flags:
   - FAIL: wrong size, alpha lost, unreadable output, wrong pixel format.
   - REVIEW: missing ICC, wrong DPI tag, art touching the edge.
+  - REVIEW, always, for P2 with `--matte` on a source without transparency (`MATTE_APPROVAL_REQUIRED`). AI
+    background removal is never PASS. Extra `MATTE_*` flags point at what to check first: busy background
+    (model-only alpha), dropped artwork, removed kept area, wide semi-transparent area (glow/shadow), large
+    enclosed near-black area kept. Their absence does not mean the result is right. Review files sit next to
+    `output.png`: `matte_alpha.png`, `matte_preview_black.png`, `matte_preview_white.png`, `matte_review.json`.
 - Fidelity metrics (SSIM, PSNR, edge F1, ΔE2000, alpha soft-IoU, component delta, fog, specks) are **reported but not used to decide status**. They are not calibrated against print results yet (ADR-08).

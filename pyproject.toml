@@ -21,6 +21,8 @@ dependencies = [
 # Local super-resolution (Real-ESRGAN via spandrel). Install torch CPU wheels with:
 #   pip install -e ".[sr]" --extra-index-url https://download.pytorch.org/whl/cpu
 sr = ["torch>=2.4", "spandrel>=0.4", "torchvision"]  # torchvision listed only to pin it to the CPU index
+# Local background removal (BiRefNet ONNX). onnxruntime is MIT; CPU wheels only, no torch needed.
+matte = ["onnxruntime>=1.22,<2"]
 dev = ["pytest>=8", "jsonschema>=4.22", "ruff>=0.15", "mypy>=1.18", "types-PyYAML"]
 
 [project.scripts]
@@ -34,7 +36,7 @@ kana_engine = ["lab/schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: takes more than a few seconds", "sr: needs torch + Real-ESRGAN weights"]
+markers = ["slow: takes more than a few seconds", "sr: needs torch + Real-ESRGAN weights", "matte: needs onnxruntime + BiRefNet weights"]
 
 [tool.uv]
 # torch for the optional `sr` extra comes from the CPU-only index (no CUDA download).

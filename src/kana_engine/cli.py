@@ -28,6 +28,11 @@ def _cmd_run(a: argparse.Namespace) -> int:
         threads=a.threads or d.threads,
     )
     pipelines = [p.strip() for p in a.pipelines.split(",") if p.strip()]
+    matte_model = None
+    if a.matte or a.matte_model:
+        from kana_engine.lab.pipelines import DEFAULT_MATTE_MODEL
+
+        matte_model = a.matte_model or DEFAULT_MATTE_MODEL
     try:
         result, run_dir = run(
             Path(a.manifest),
@@ -38,6 +43,7 @@ def _cmd_run(a: argparse.Namespace) -> int:
             jobs=a.jobs,
             run_id=a.run_id,
             allow_non_commercial=a.allow_non_commercial,
+            matte_model=matte_model,
         )
     except KanaError as e:
         print(f"error: {e.code}: {e.message}", file=sys.stderr)
@@ -89,12 +95,14 @@ def _cmd_models(a: argparse.Namespace) -> int:
 
 def _cmd_doctor(a: argparse.Namespace) -> int:
     from kana_engine.adapters import weights
+    from kana_engine.adapters.birefnet import matte_runtime_available
     from kana_engine.adapters.realesrgan import sr_runtime_available
     from kana_engine.lab.runner import environment
 
     for k, v in environment().items():
         print(f"{k:24} {v}")
     print(f"{'sr runtime':24} {'available' if sr_runtime_available() else 'missing (pip install -e .[sr])'}")
+    print(f"{'matte runtime':24} {'available' if matte_runtime_available() else 'missing (pip install -e .[matte])'}")
     for k, st in weights.status(Path(a.models_dir)).items():
         print(f"{'weights ' + k:24} {st}")
     try:
@@ -220,7 +228,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run pipelines over a manifest; writes results.json + report.html")
     r.add_argument("--manifest", required=True)
-    r.add_argument("--pipelines", default="p0,p2", help="comma list: p0 (Lanczos), p2 (Real-ESRGAN)")
+    r.add_argument(
+        "--pipelines", default="p0,p2", help="comma list: p0 (Lanczos), p2 (Real-ESRGAN; BiRefNet for opaque sources)"
+    )
     r.add_argument("--out", default="runs")
     r.add_argument("--run-id")
     r.add_argument("--models-dir", default=str(DEFAULT_MODELS))
@@ -231,6 +241,17 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--max-input-mp", type=float)
     r.add_argument("--max-input-mb", type=float)
     r.add_argument("--allow-non-commercial", action="store_true", help="research only: permit NC-licensed adapters")
+    r.add_argument(
+        "--matte",
+        action="store_true",
+        help="EXPERIMENTAL: P2 removes the background of sources without transparency (off by default); "
+        "every result needs manual approval",
+    )
+    r.add_argument(
+        "--matte-model",
+        help="background-removal model; implies --matte (default birefnet-general-512; "
+        "birefnet-general needs --mem-limit-mb 10240)",
+    )
     r.set_defaults(fn=_cmd_run)
 
     f = sub.add_parser("fixtures", help="generate synthetic fixtures + manifest")
