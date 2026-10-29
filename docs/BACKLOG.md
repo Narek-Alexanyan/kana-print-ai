@@ -85,18 +85,35 @@
   - the whole image at the model's input size plus a full-resolution guided filter, no tiling (tiles break BiRefNet's whole-image object decision);
   - the matting variant is registered but not routed (worse on graphics);
   - provisional default `birefnet-general-512`, the only variant under 4 GB;
-  - C2 acceptance **open**: the ring and stripes stay opaque with the default model on the source-size fixture, but in the end-to-end P2 output at print size the ring is only 85% kept (flagged REVIEW). Follow-up: T-402b below. The 1024 model misses C2 too.
+  - C2 acceptance **open**: the ring and stripes stay opaque with the default model on the source-size fixture, but in the end-to-end P2 output at print size the ring is only 85% kept (flagged REVIEW). Follow-up: T-402b ([#18](https://github.com/Narek-Alexanyan/kana-print-ai/issues/18)). The 1024 model misses C2 too.
   - Background removal is **opt-in and experimental** (`kana-lab run --matte`); without it P2 is unchanged. Every result is REVIEW (manual approval before DTF production).
 
-### T-402b (PROPOSED, not yet an issue) — C2 near-black ring at print size
-- **Why:** T-402's C2 acceptance criterion is **open**. On the source-size fixture the ring and stripes stay opaque. In the end-to-end P2 output (2362 px, after super-resolution) BiRefNet-512 keeps only 85% of the near-black ring (78% fully opaque); the item is flagged REVIEW.
-- **Scope (focused):**
-  - find where the ring is lost: model input (the 2362 px image squeezed to 512 px), guided-filter refinement, or the rules;
-  - compare matting at source size and scaling the alpha up, the 1024 model, and `restore_dropped` limited to near-black pieces;
-  - add the end-to-end P2 C2 check as a local `-m matte` test that must pass.
-- **Non-goals:** glow/shadow alpha (M6); changing the default model without real-artwork evidence.
-- **Acceptance:** in the P2 output at print size the C2 ring is ≥ 99% kept and the stripes are 100% kept, with no regression on the held-out set (`research/t402_matte_benchmark.py`) and no new silent changes to glows.
-- **Dependencies:** T-402 merged as experimental.
+### T-402b — BiRefNet quality gaps · [#18](https://github.com/Narek-Alexanyan/kana-print-ai/issues/18)
+- **Why:** T-402 ships as experimental, and these gaps are **open**:
+  - in the end-to-end P2 output at print size, BiRefNet-512 keeps only 85% of the C2 near-black ring (stripes 100%);
+  - black-on-black and fine artwork are lost (h4 IoU 0.029; h5 6% holes in letters; h3 small text on a busy background);
+  - some losses get no specific QA flag (only the general approval flag);
+  - nothing has been checked on real customer artwork.
+- **Scope:**
+  - find where the C2 ring is lost: model input, guided-filter refinement or the rules;
+  - preserve black-on-black and fine artwork without making glows foggy;
+  - add specific loss flags and calibrate them on a new held-out set;
+  - add end-to-end `-m matte` regression tests;
+  - validate on real artwork from `dataset/` with the founder (read-only, nothing committed).
+- **Non-goals:**
+  - glow and soft-shadow alpha recovery (M6) unless a smaller fix is strictly necessary;
+  - production readiness, or dropping manual approval;
+  - raising the memory limit automatically;
+  - adding PyTorch for matting.
+- **Acceptance (proposed; the founder confirms before work starts):**
+  - C2 ring ≥ 99% kept and stripes 100% at print size;
+  - h4 IoU ≥ 0.95; h5 letter holes ≤ 1%;
+  - no held-out regression (within 0.01) and glow/shadow rule bounds unchanged;
+  - every artwork loss gets a specific flag;
+  - **0 missed losses** in the founder's real-artwork review.
+
+  The full list is in the issue.
+- **Dependencies:** T-402 (PR #16) merged as experimental.
 
 ### T-403 — isnet-anime matte adapter · [#9](https://github.com/Narek-Alexanyan/kana-print-ai/issues/9)
 - **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.

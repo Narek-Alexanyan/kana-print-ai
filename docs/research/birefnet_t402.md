@@ -4,7 +4,7 @@
 **Scope:** opaque sources (JPG/PNG without transparency) in lab pipeline P2, **only when requested** (`kana-lab run --matte`). **EXPERIMENTAL, not production-ready:**
 - every result needs manual approval (QA is always REVIEW);
 - no real customer artwork has been tested and nothing has been printed;
-- the C2 acceptance criterion is **open** at print size (§4.1, follow-up T-402b in `BACKLOG.md`).
+- the C2 acceptance criterion is **open** at print size (§4.1, follow-up T-402b, issue #18).
 
 All results below come from synthetic images with exact ground-truth alpha.
 
@@ -114,7 +114,7 @@ The matting variant scores IoU 0.25 on the flat logo (it keeps blobs of white ba
 | C1 logo (JPEG) | `MATTE_SOFT_AREA` | The white disc inside the orange ring came out as a blotchy semi-transparent patch. The model cannot tell whether it is a hole or intentional white |
 | C2 black-background design | `MATTE_DROPPED_ARTWORK` | At print size (2362 px) the model dropped part of the near-black ring's lower-left edge. The ring is 85% kept (78% fully opaque); the stripes are 100% kept |
 
-So the issue's C2 criterion ("ring and stripes stay opaque") stays **OPEN**. It **is met on the source-size fixture** (`test_real_c2_fixture_keeps_near_black_ring_and_stripes`). It is **not fully met in the end-to-end P2 output**, where the loss is flagged REVIEW instead of being silent. Follow-up: T-402b (proposed in `BACKLOG.md`).
+So the issue's C2 criterion ("ring and stripes stay opaque") stays **OPEN**. It **is met on the source-size fixture** (`test_real_c2_fixture_keeps_near_black_ring_and_stripes`). It is **not fully met in the end-to-end P2 output**, where the loss is flagged REVIEW instead of being silent. Follow-up: T-402b (issue #18).
 
 ## 5. Held-out set (`research/t402_matte_benchmark.py`)
 
