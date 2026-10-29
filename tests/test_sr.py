@@ -29,8 +29,17 @@ def test_upscale_shape_and_tiling_seams():
     assert np.abs(whole.astype(int) - tiled.astype(int)).mean() < 1.0
 
 
+def _matte_ready() -> bool:
+    from kana_engine.adapters.birefnet import matte_runtime_available
+
+    return matte_runtime_available() and weights_path(MODELS_DIR, "birefnet-general").is_file()
+
+
+@pytest.mark.matte
+@pytest.mark.skipif(not _matte_ready(), reason="P2 mattes opaque sources: onnxruntime or BiRefNet weights missing")
 def test_p2_output_is_deterministic(fixtures_dir, tmp_path):
-    """T-401 acceptance: P2 through the Upscaler protocol gives identical output run to run (one small item)."""
+    """T-401/T-402: P2 (Upscaler, then BiRefNet + matte rules for this opaque JPEG) is identical run to run."""
+    import pyvips
     import yaml
 
     from kana_engine.core.limits import Limits
@@ -43,9 +52,10 @@ def test_p2_output_is_deterministic(fixtures_dir, tmp_path):
     one.write_text(yaml.safe_dump(m))
     hashes = []
     for rid in ("a", "b"):
-        res, _ = run(one, ["p2"], tmp_path, Limits(), MODELS_DIR, run_id=rid)
+        res, run_dir = run(one, ["p2"], tmp_path, Limits(), MODELS_DIR, run_id=rid)
         (p,) = res.items[0].pipelines
         assert p.status == "ok" and p.output is not None, p.error
-        assert [a.role for a in p.adapters] == ["upscale", "upscale"]
+        assert [a.role for a in p.adapters] == ["upscale", "upscale", "matte"]
+        assert pyvips.Image.new_from_file(str(run_dir / p.output.path)).bands == 4  # matte gave it an alpha
         hashes.append(p.output.pixel_sha256)
     assert hashes[0] == hashes[1]

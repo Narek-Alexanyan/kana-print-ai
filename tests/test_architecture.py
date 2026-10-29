@@ -9,10 +9,11 @@ PKG = Path(__file__).resolve().parents[1] / "src" / "kana_engine"
 
 # area -> areas it must never import
 FORBIDDEN = {
-    "core": {"adapters", "prepress", "qa", "tiff", "lab", "cli"},
-    "adapters": {"prepress", "qa", "tiff", "lab", "cli"},
-    "prepress": {"adapters", "qa", "tiff", "lab", "cli"},
-    "qa": {"adapters", "prepress", "tiff", "lab", "cli"},
+    "core": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
+    "adapters": {"matte", "prepress", "qa", "tiff", "lab", "cli"},
+    "matte": {"prepress", "qa", "tiff", "lab", "cli"},
+    "prepress": {"adapters", "matte", "qa", "tiff", "lab", "cli"},
+    "qa": {"adapters", "matte", "prepress", "tiff", "lab", "cli"},
     "tiff": {"adapters", "qa", "lab", "cli"},
     "lab": {"cli"},
 }
@@ -56,7 +57,7 @@ def test_engine_imports_without_lab_or_torch():
     import sys
 
     code = (
-        "import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa; "
+        "import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa, kana_engine.matte; "
         "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
         "assert not bad, bad"
     )

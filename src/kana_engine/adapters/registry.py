@@ -56,6 +56,32 @@ MODEL_WEIGHTS: dict[str, Weights] = {
         "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da",
         17938799,
     ),
+    # BiRefNet ONNX exports published by the author (ZhengPeng7) in GitHub release v1 (2024-05-13).
+    # Input 1x3x1024x1024. SHA-256 computed on our first download (GitHub shows no digest for these assets).
+    "birefnet-general": Weights(
+        "BiRefNet-general-epoch_244.onnx",
+        "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-epoch_244.onnx",
+        "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c",
+        972666916,
+    ),
+    "birefnet-matting": Weights(
+        "BiRefNet-matting-epoch_100.onnx",
+        "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-matting-epoch_100.onnx",
+        "6065d27c615ea27308f5b88598dd8db116eb07436c7a323ca40d13b2866c309e",
+        972667742,
+    ),
+    "birefnet-lite": Weights(  # Swin-T backbone, input 1024
+        "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+        "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+        "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
+        224005088,
+    ),
+    "birefnet-general-512": Weights(  # Swin-L backbone, input 512 (fp16 weights, float32 input/output)
+        "BiRefNet-general-resolution_512x512-fp16-epoch_216.onnx",
+        "https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/BiRefNet-general-resolution_512x512-fp16-epoch_216.onnx",
+        "18b64a270d3abe7d36e665500c3f24136bcaf7616771b4cb21c6e8c57fec7237",
+        940526436,
+    ),
 }
 
 ADAPTERS: dict[str, AdapterInfo] = {
@@ -90,6 +116,48 @@ ADAPTERS: dict[str, AdapterInfo] = {
             "2026-10-26",
             weights="realesrgan-x4plus-anime-6b",
             role="upscale",
+        ),
+        # BiRefNet: code and weights MIT (github.com/ZhengPeng7/BiRefNet LICENSE; HF model cards license:mit,
+        # not gated). Re-checked 2026-10-29. Never use BRIA RMBG-2.0 here: same architecture, CC BY-NC weights.
+        AdapterInfo(
+            "birefnet-general",
+            "MIT",
+            True,
+            "local-cpu",
+            "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+            "2026-10-29",
+            weights="birefnet-general",
+            role="matte",
+        ),
+        AdapterInfo(
+            "birefnet-lite",
+            "MIT",
+            True,
+            "local-cpu",
+            "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+            "2026-10-29",
+            weights="birefnet-lite",
+            role="matte",
+        ),
+        AdapterInfo(
+            "birefnet-general-512",
+            "MIT",
+            True,
+            "local-cpu",
+            "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+            "2026-10-29",
+            weights="birefnet-general-512",
+            role="matte",
+        ),
+        AdapterInfo(
+            "birefnet-matting",
+            "MIT",
+            True,
+            "local-cpu",
+            "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE",
+            "2026-10-29",
+            weights="birefnet-matting",
+            role="matte",
         ),
     ]
 }

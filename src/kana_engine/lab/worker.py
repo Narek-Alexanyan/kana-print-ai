@@ -13,7 +13,15 @@ import time
 import traceback
 from pathlib import Path
 
-MEMORY_HINTS = ("out of memory", "unable to allocate", "cannot allocate", "failed to map segment", "memoryerror")
+MEMORY_HINTS = (
+    "out of memory",
+    "unable to allocate",
+    "cannot allocate",
+    "failed to map segment",
+    "memoryerror",
+    "failed to allocate",
+    "bad_alloc",
+)
 
 
 def is_memory_message(msg: str) -> bool:
@@ -47,6 +55,8 @@ def _handle(task: dict) -> dict:
         return _source_task(task, limits)
     if task["kind"] == "pipeline":
         return _pipeline_task(task, limits)
+    if task["kind"] == "matte":
+        return _matte_task(task, limits)
     raise KanaError(ErrorCode.INTERNAL, f"unknown task kind {task['kind']}")
 
 
@@ -79,6 +89,22 @@ def _source_task(task: dict, limits) -> dict:
     }
 
 
+def _matte_task(task: dict, limits) -> dict:
+    """Background removal in its own capped process: only onnxruntime, no torch (P2 runs it after SR)."""
+    import numpy as np
+    import pyvips
+
+    from kana_engine.core import imageops as io
+    from kana_engine.matte import load_matter, matte_opaque
+
+    matter = load_matter(task["matte_model"], Path(task["models_dir"]), task["allow_non_commercial"])
+    rgb = np.ascontiguousarray(io.to_numpy(pyvips.Image.new_from_file(task["rgb"], access="sequential"))[..., :3])
+    res = matte_opaque(rgb, matter, threads=limits.threads)
+    del rgb
+    pyvips.Image.new_from_array(res.alpha).pngsave(task["alpha_out"], compression=1)
+    return {"adapter": matter.info.to_dict(matter.version()), "notes": res.notes(), "findings": res.findings}
+
+
 def _pipeline_task(task: dict, limits) -> dict:
     from kana_engine import qa
     from kana_engine.core import imageops as io
@@ -102,6 +128,7 @@ def _pipeline_task(task: dict, limits) -> dict:
             item_class=task["item_class"],
             models_dir=Path(task["models_dir"]),
             allow_non_commercial=task["allow_non_commercial"],
+            matte_model=task.get("matte_model"),
         )
     except BaseException:
         out.unlink(missing_ok=True)  # never leave partial outputs
@@ -123,7 +150,7 @@ def _pipeline_task(task: dict, limits) -> dict:
     del pix
 
     try:
-        findings = qa.l1_checks(out, tw, th, dpi, task["src_has_alpha"], task["border_clear"])
+        findings = qa.l1_checks(out, tw, th, dpi, task["src_has_alpha"], task["border_clear"]) + outcome.findings
         s, o, cinfo = qa.load_compare_pair(src, out)
         metrics = qa.fidelity_metrics(s, o)
         del s, o

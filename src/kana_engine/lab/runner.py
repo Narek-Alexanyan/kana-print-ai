@@ -18,6 +18,7 @@ from importlib import metadata
 from pathlib import Path
 
 from kana_engine import __version__
+from kana_engine.adapters.registry import require_adapter
 from kana_engine.core.errors import SKIP_CODES, ErrorCode, KanaError
 from kana_engine.core.limits import Limits
 from kana_engine.core.log import fields
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 
 def environment() -> dict[str, str]:
     env = {"python": platform.python_version(), "platform": platform.platform(), "kana_engine": __version__}
-    for pkg in ("numpy", "opencv-python-headless", "pyvips", "pyvips-binary", "torch", "spandrel"):
+    for pkg in ("numpy", "opencv-python-headless", "pyvips", "pyvips-binary", "torch", "spandrel", "onnxruntime"):
         with contextlib.suppress(metadata.PackageNotFoundError):
             env[pkg] = metadata.version(pkg)
     try:
@@ -134,6 +135,7 @@ def _run_item(
     limits: Limits,
     models_dir: Path,
     allow_nc: bool,
+    matte_model: str | None = None,
 ) -> ItemResult:
     dpi = item.dpi or dpi_default
     src = resolve(manifest_path, item)
@@ -184,6 +186,7 @@ def _run_item(
                 "item_class": item.item_class,
                 "models_dir": str(models_dir),
                 "allow_non_commercial": allow_nc,
+                "matte_model": matte_model,
                 "src_has_alpha": res.source.has_alpha,
                 "border_clear": d["border_clear"],
                 "detail_center": d["detail_center"],
@@ -216,10 +219,13 @@ def run(
     jobs: int = 1,
     run_id: str | None = None,
     allow_non_commercial: bool = False,
+    matte_model: str | None = None,
 ) -> tuple[RunResult, Path]:
     unknown = [p for p in pipelines if p not in PIPELINES]
     if unknown:
         raise KanaError(ErrorCode.MANIFEST_INVALID, f"unknown pipelines {unknown}; available: {sorted(PIPELINES)}")
+    if matte_model is not None:
+        require_adapter(matte_model, allow_non_commercial, role="matte")  # unknown id or wrong role: fail early
     manifest_path = Path(manifest_path).resolve()
     manifest, msha = load_manifest(manifest_path)
     now = datetime.now(UTC)
@@ -240,6 +246,7 @@ def run(
             limits,
             Path(models_dir).resolve(),
             allow_non_commercial,
+            matte_model,
         )
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
