@@ -17,14 +17,14 @@ jobs:
     name: No customer files, weights or secrets tracked
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 scripts/check_tracked_files.py
 
   lint:
     name: Ruff + mypy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -41,7 +41,7 @@ jobs:
       matrix:
         python: ["3.12", "3.14"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Fonts for Armenian/Cyrillic test fixtures
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-dejavu-core fonts-noto-core
       - uses: astral-sh/setup-uv@v7
