@@ -13,6 +13,7 @@
   - near-black artwork enclosed by the design (dark guard).
 - Everything uncertain is **flagged REVIEW and left as the model decided**. On the held-out set, every case with a real quality problem was flagged. There were 2 false alarms (§5).
 - Glows, soft shadows, small text on busy backgrounds and near-black art on black are **not solved**; they are flagged (§6).
+- **The C2 ring:** fully kept on the source-size fixture, but only 85% kept in the end-to-end P2 output at print size. That item is flagged REVIEW (§4.1).
 
 ## 2. Model source and licence
 
@@ -73,6 +74,17 @@ Final alpha after the rules. Values are full 1024 / tiny / **512**; IoU is at 50
 
 The matting variant scores IoU 0.25 on the flat logo (it keeps blobs of white background) and is worse on glows, so it is not routed.
 
+### 4.1 End to end: P2 on the lab fixtures (CLI, default limits)
+
+`kana-lab run --pipelines p2` on the two opaque fixtures (Real-ESRGAN, then print size, then the matte task with the 512 model). **Both items are REVIEW, and both flags point at real defects:**
+
+| Item | Flag | What is wrong |
+|---|---|---|
+| C1 logo (JPEG) | `MATTE_SOFT_AREA` | The white disc inside the orange ring came out as a blotchy semi-transparent patch. The model cannot tell whether it is a hole or intentional white |
+| C2 black-background design | `MATTE_DROPPED_ARTWORK` | At print size (2362 px) the model dropped part of the near-black ring's lower-left edge. The ring is 85% kept (78% fully opaque); the stripes are 100% kept |
+
+So the issue's C2 criterion ("ring and stripes stay opaque") **is met on the source-size fixture** (`test_real_c2_fixture_keeps_near_black_ring_and_stripes`). It is **not fully met in the end-to-end P2 output**, where the loss is flagged REVIEW instead of being silent.
+
 ## 5. Held-out set (`research/t402_matte_benchmark.py`)
 
 These are eight synthetic designs that were never used for tuning:
@@ -105,14 +117,15 @@ Speed per inference: 512 takes 3.9–5.9 s; 1024 takes 16–21 s.
 
 1. **Glows and soft shadows** come out cut hard by every BiRefNet variant (`MATTE_DROPPED_ARTWORK` / `MATTE_SOFT_AREA`). Recovering glow alpha (for example "black as transparency" for glows on black) is an alpha-policy decision for M6.
 2. **Near-black artwork on a black background:** the 512 model drops most of it (h4). The 1024 model and the `restore_dropped` option recover it, but that option damages glows (h6). It needs a per-job choice or a better model.
-3. **Pure-black details on a pure-black background** (the C2 stripes) have exactly the background colour. Like letter counters, the model decides them. The 512 model keeps C2's stripes; the 1024 model drops 78% of them, and that item is flagged because of the dropped disc. **Not flagged by itself.**
-4. **Small text on busy backgrounds** is lost by both models (h3). No colour rule applies on a busy background.
-5. **White on white:** a white contour touching a white background cannot be recovered by any pixel rule (measured: lost before any rule runs). Supply a transparent PNG.
-6. **Enclosed background-coloured areas** (counters vs intentional white) are decided by the model. h8 was correct; this is not guaranteed.
-7. **`MATTE_REMOVED_KEPT_AREA` is noisy:** 2 of 2 false alarms on clean text. Calibrate on real artwork before relying on it.
-8. **Small 20 MP margin** (256–512 MB of address space).
-9. The 512 checkpoint (epoch 216, fp16 weights) is a different training snapshot from the 1024 general model (epoch 244).
-10. CI has no weights. The real-model tests (`-m matte`) run locally only.
+3. **The C2 ring at print size:** in the P2 output the 512 model keeps only 85% of the near-black ring (§4.1). It is flagged REVIEW.
+4. **Pure-black details on a pure-black background** (the C2 stripes) have exactly the background colour. Like letter counters, the model decides them. The 512 model keeps C2's stripes; the 1024 model drops 78% of them, and that item is flagged because of the dropped disc. **Not flagged by itself.**
+5. **Small text on busy backgrounds** is lost by both models (h3). No colour rule applies on a busy background.
+6. **White on white:** a white contour touching a white background cannot be recovered by any pixel rule (measured: lost before any rule runs). Supply a transparent PNG.
+7. **Enclosed background-coloured areas** (counters vs intentional white) are decided by the model. h8 was correct. On the C1 fixture the white disc inside the ring came out semi-transparent (flagged `MATTE_SOFT_AREA`).
+8. **`MATTE_REMOVED_KEPT_AREA` is noisy:** 2 of 2 false alarms on clean text. Calibrate on real artwork before relying on it.
+9. **Small 20 MP margin** (256–512 MB of address space).
+10. The 512 checkpoint (epoch 216, fp16 weights) is a different training snapshot from the 1024 general model (epoch 244).
+11. CI has no weights. The real-model tests (`-m matte`) run locally only.
 
 ## 7. Reproduce
 

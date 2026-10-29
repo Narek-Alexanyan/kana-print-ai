@@ -85,7 +85,7 @@
   - the whole image at the model's input size plus a full-resolution guided filter, no tiling (tiles break BiRefNet's whole-image object decision);
   - the matting variant is registered but not routed (worse on graphics);
   - provisional default `birefnet-general-512`, the only variant under 4 GB;
-  - C2 acceptance met by the default model; the 1024 model misses C2 and is flagged REVIEW.
+  - C2: the ring and stripes stay opaque with the default model on the source-size fixture. In the end-to-end P2 output at print size the ring is only 85% kept and the item is flagged REVIEW. The 1024 model misses C2 and is flagged too.
 
 ### T-403 — isnet-anime matte adapter · [#9](https://github.com/Narek-Alexanyan/kana-print-ai/issues/9)
 - **Goal / value:** better masks for anime and illustration artwork (class C4), common in KANA jobs.
