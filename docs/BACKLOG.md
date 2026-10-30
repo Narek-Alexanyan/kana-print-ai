@@ -164,4 +164,18 @@
   - W1 = Contract(alpha, r);
   - `test_golden_tiff.py` passes.
 - **Tests:** end-to-end synthetic; golden; skip/error when weights are missing (clear message, exit 2).
+
+### T-408 — Evaluation workflow and frozen test datasets (hybrid, ADR-17) · [#25](https://github.com/Narek-Alexanyan/kana-print-ai/issues/25)
+- **Status:** in review (authorised 2026-10-30; the only hybrid task started). T-409 to T-412 are not started.
+- **Scope:**
+  - `kana_engine.lab.evalset`: deterministic synthetic designs (8 categories, exact alpha, annotated small details);
+  - `tuning_v1` and frozen `holdout_syn_v1` (hash locks committed, images git-ignored);
+  - guard candidate suites;
+  - outcome classification (O1 = approved as is; O1M separate);
+  - H1/H10 arithmetic;
+  - run records;
+  - read-only real-set locks, disjointness and reference-mask checks;
+  - `kana-lab evalset`.
+- **Protocol:** `docs/research/hybrid_eval_protocol.md`.
+- **Not touched:** the production processing pipeline.
 - **Dependencies:** T-402.

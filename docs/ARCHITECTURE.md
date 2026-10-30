@@ -57,6 +57,9 @@ src/kana_engine/
     diagnostics.py  edge-clipping test files
   lab/            benchmark harness (not used by the product path)
     manifest.py pipelines.py runner.py worker.py schema.py report.py fixtures.py schemas/
+    evalset/      hybrid evaluation sets (T-408): synthetic designs with exact alpha, hash-locked tuning and
+                  held-out sets (images git-ignored, locks committed), guard candidate suites, outcomes
+                  (O1 = approved as is), run records, read-only real-set locks; docs/research/hybrid_eval_protocol.md
 ```
 
 **Import rules** (enforced by `tests/test_architecture.py`):
