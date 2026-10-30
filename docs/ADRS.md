@@ -193,11 +193,11 @@ Statuses:
   - after the first real customer artwork batch (default model, review thresholds);
   - if a memory-efficient export of BiRefNet's deformable-convolution decoder becomes available (it is what needs 6+ GB at 1024);
   - when T-403 (isnet-anime) adds a second matte model.
-- **Revisited (2026-10-30):** after the first real batch, ADR-17 (direction approved by the founder on 2026-10-30) supersedes this ADR **in part** (see ADR-17, "Supersedes"). The text above is kept unchanged as the record of the decision taken on 2026-10-29.
+- **Revisited (2026-10-30):** after the first real batch, ADR-17 (approved by the founder on 2026-10-30) supersedes this ADR **in part** (see ADR-17, "Supersedes"). The text above is kept unchanged as the record of the decision taken on 2026-10-29.
 
 ### ADR-17 — Hybrid, fidelity-first background removal (revisits ADR-16)
 - **Status:**
-  - **Direction approved by the founder on 2026-10-30;** refinements recorded in proposal rev 2 (issue #23).
+  - **Approved by the founder on 2026-10-30** (architecture, direction, task split, evaluation plan). Refinements and clarifications are recorded in proposal rev 3 (issue #23).
   - **Guard thresholds are PROVISIONAL**, not production-approved.
   - **Implementation is not authorised yet;** evaluation-workflow preparation is authorised.
   - P2 and the approved T-402b criteria (#18) are unchanged.
@@ -211,7 +211,7 @@ Statuses:
   - A deterministic prototype (remove only border-connected background, un-mix a 3-px edge band, Lanczos to print size) kept **99.93% of the red and 99.94% of the white lettering**, changed opaque RGB by ≤ 1 level (p99) and took **0.25 s**, against ~126 s.
   - Single image; other limits are in the proposal.
   - Full evidence: `docs/research/hybrid_prepress_proposal.md` §1.
-- **Decision (direction approved; details per proposal rev 2):**
+- **Decision (approved; details per proposal rev 3):**
   - **Route background removal per job** from measured signals (alpha, frame background model on all four sides, narrow-neck leaks, edge profile, enclosed regions, flatness, low contrast, compression). Routes:
     - **R0** keep the existing alpha;
     - **R1** keep the background;
@@ -225,13 +225,18 @@ Statuses:
     - The alpha is never re-estimated from SR output.
   - **A method-independent fidelity guard** (proposal §3.5):
     - **Where it measures:** on the source grid, against the certainly-artwork mask K (denominator |K|), with 8-connected elements and lost regions.
-    - **Blocking rules G1–G5:** overall loss, region area, **region size in mm at print size**, element/skeleton damage, semi-transparency. A small but critical detail (a letter, a dot, a diacritic, a hairline) blocks regardless of pixel count. Elements below the noise floor are listed, never silently ignored.
+    - **Blocking rules G1–G5:** overall loss, region area, **region size in mm at print size**, element/skeleton damage, semi-transparency. A small but critical detail (a letter, a dot, a diacritic, a hairline) blocks regardless of pixel count.
+    - **Losses below 4 px / 0.2 mm are not dismissed by size:** G6 judges them on evidence (contrast, context, lossless source). The result is BLOCK, a located `SMALL_DETAIL_LOST` review, or a listing; JPEG speckle is calibrated as a must-pass case.
+    - **The guard cannot reliably detect loss of artwork indistinguishable from the background** (white on white, near-black on black, faint rims). Routing to R4 and human review are the only protections there.
     - **What BLOCKED means:** no `output.png`, diagnostics kept, routed to R4, released only by another method, an edited mask, or a recorded override.
     - REVIEW alone is not a safeguard.
     - **Thresholds are provisional,** calibrated only on the tuning set, frozen in a versioned config before held-out runs.
   - **Enclosed background-coloured regions** are kept and listed. They are filled or cut only by an explicit, validated, versioned rule approved by the founder, or by an operator decision, each recorded.
   - **Manual approval** before DTF production for every background-removal result stays.
-  - **Useful automation is required:** blocked or manual results are safe abstentions, not successes. The evaluation reports outcomes O1–O7 separately, and H10 fails a system that sends everything to manual.
+  - **Useful automation is required:** blocked or manual results are safe abstentions, not successes.
+    - The evaluation reports outcomes O1, O1M and O2–O7 separately.
+    - **Only O1 (approved as is, without manual correction) counts as automatic success and toward H10.** O1M (approved after manual correction) is a valid manual-assisted workflow, reported separately.
+    - H10 fails a system that sends everything to manual.
 - **Supersedes from ADR-16 (in part; ADR-16 kept as the record):**
   - "matte after super-resolution on print-size pixels";
   - BiRefNet as the default for every opaque source.
@@ -269,7 +274,7 @@ Statuses:
   - M0 current vs M1 BiRefNet on source vs M2 deterministic vs M3 router vs manual references;
   - thresholds frozen before the held-out run;
   - ground truth never comes from an evaluated method. Manual Photoshop references are made from the source alone and kept private.
-  - Acceptance: H-criteria v1 rev 2 (proposal §7, including H10 useful automation), plus #18 Amendment 1 rev 2 (proposal §8), which leaves the approved #18 criteria unweakened.
+  - Acceptance: H-criteria v1 rev 3 (proposal §7, including H10 useful automation on O1 only), plus #18 Amendment 1 rev 3 (proposal §8), which leaves the approved #18 criteria unweakened.
 - **Implementation tasks (proposed, none started):**
   - T-408 evaluation workflow (prerequisite);
   - T-409 inspection and routing;

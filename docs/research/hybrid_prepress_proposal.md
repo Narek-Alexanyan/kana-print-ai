@@ -1,7 +1,7 @@
 # Proposal: hybrid, fidelity-first background removal
 
 **Status:**
-- **Rev 2 (2026-10-30).** The founder **approved the direction on 2026-10-30**, subject to the refinements in this revision (see §12, revision history).
+- **Rev 3 (2026-10-30).** On 2026-10-30 the founder **approved the architecture, the ADR-17 direction, the task split and the evaluation plan**, subject to two clarifications made in this revision: H10 counts only images approved as is, and small details are judged on evidence. See §12, revision history.
 - **Guard thresholds are PROVISIONAL**, not production-approved.
 - **Implementation is not authorised yet.** **Preparation of the evaluation workflow is authorised** (§6.0).
 - The production pipeline, P2 and the frozen T-402b criteria (#18) are unchanged.
@@ -225,12 +225,24 @@ All measurements are on the **source grid**.
 | G4 element damage | any element above the noise floor that loses ≥ f_el of its pixels, **or** ≥ f_sk of its skeleton | 20% / 10% | a broken thin line, a missing letter inside a joined word |
 | G5 semi-transparency | weakened pixels / \|K\| > p_weak, or any element ≥ 20% weakened | 0.5% | design made semi-transparent |
 
-**Noise floor:** elements with area < 4 source px, or a larger dimension < 0.2 mm at print size, cannot be told apart from compression noise.
-- Their losses never block on their own.
-- They are **counted and listed** with positions ("n tiny elements lost"), shown on the review page, and recorded in `guard.json`.
-- **They are never silently ignored.** This is a documented limitation, not a pass.
-
 **Why size alone is not the test:** G3 and G4 measure printed size and structure, not pixel count. A lost "i" dot, an Armenian diacritic or a cut hairline blocks even when it is 10 source pixels.
+
+**Small elements (area < 4 source px, or larger dimension < 0.2 mm at print size)** are **not dismissed as noise because of their size.** A tiny Armenian character detail, a punctuation mark (e.g. ՛ ՜ ՞ ։ . ,), an "i" dot, a hairline fragment or an intentional dot can be critical. A lost small element is judged on **evidence**, rule G6 (provisional, like every rule here):
+
+| Evidence that a small element is real artwork (from the source alone) | Evidence that it is compression noise |
+|---|---|
+| strong contrast to the background (e.g. d ≥ 2·T_art) and uniform colour inside the element | contrast just above T_art, colour that varies inside the element |
+| **context:** near larger artwork in a typical relation (above or beside a letter stem, on a text baseline, continuing a line or dotted pattern) | isolated, far from other artwork |
+| similar small elements elsewhere were kept (a repeated dotted pattern) | sits on JPEG 8×8 block edges or ringing next to strong edges (S8) |
+| lossless source (PNG), or a high-quality JPEG with low measured noise | heavily compressed source with high frame noise |
+
+- **G6 BLOCK:** strong evidence (contrast **and** context). Example: a punctuation dot next to text that the alpha removed.
+- **G6 REVIEW with a specific, located flag** (`SMALL_DETAIL_LOST`): some evidence. The flag points to the exact location, so if it overlaps the defect it counts as specific detection (§6.4). It is not a generic REVIEW.
+- **No evidence:** the element is **listed** with its position ("n tiny elements lost") on the review page and in `guard.json`. It is never silently ignored, and never reported as a pass for that element.
+- **Calibration and reporting:**
+  - The evidence thresholds are calibrated on the tuning set: small artwork details in the must-block suite, and JPEG speckle in the must-pass suite (§3.5.5).
+  - G6's own block rate, review rate and false-alarm rate are reported separately from G1–G5.
+  - G6 is provisional and must be evaluated before any production use.
 
 #### 3.5.3 What BLOCKED means
 
@@ -249,7 +261,12 @@ All measurements are on the **source grid**.
 #### 3.5.4 Limits
 
 - **No background colour (B) known** (non-uniform background): the guard records "not applicable". Those results can never be better than REVIEW, and the review page says the guard did not run.
-- **Blind spot: background-coloured artwork** touching the exterior (white artwork on white, near-black on black) is not in K, so its loss is invisible to the guard. S3 and S7 must route such images to R4 before any method runs.
+- **The guard cannot reliably detect loss of artwork that is indistinguishable from the background.** This covers:
+  - artwork in the background colour, or close to it, especially where it touches the exterior (white on white, near-black on black);
+  - anti-aliased rims below T_art;
+  - very faint glows.
+  
+  Such pixels are not in K, so their loss is **invisible** to the guard. **A guard result says nothing about them.** The only protections are routing (S3 narrow-neck, S7 low contrast → R4, before any method runs) and human review. This limitation is shown on the review page whenever S7 finds low-contrast artwork.
 
 #### 3.5.5 Calibration (no tuning on held-out sets)
 
@@ -260,13 +277,22 @@ Thresholds are set **only on the tuning set T** (§6.1):
    - cut a 0.3–1 mm segment of a hairline;
    - remove a small logo element;
    - make a region 50% transparent;
-   - an r05-type large loss.
+   - an r05-type large loss;
+   - **small critical details below 4 px / 0.2 mm,** at several source resolutions and JPEG qualities:
+     - Armenian punctuation and marks (՛ ՜ ՞ ։);
+     - small hooks or tails of Armenian letters;
+     - periods, commas, "i"/"j" dots;
+     - 1-px hairline fragments;
+     - intentional single dots in a pattern.
+     
+     These must reach **G6 BLOCK or a located `SMALL_DETAIL_LOST` REVIEW**; their outcomes are reported per type.
 2. **Must-pass suite:**
    - correct alphas from exact masks;
    - the same after JPEG (q 60–95) and resample round-trips;
    - a 1-px anti-alias erosion of thick shapes;
+   - **JPEG speckle and ringing removed by a correct alpha** (must not block; any `SMALL_DETAIL_LOST` raised is counted as a false alarm);
    - R2 outputs on T.
-3. **Choosing values:** the **most lenient** values that block **100% of the must-block suite** are chosen. The resulting false-block rate on the must-pass suite is reported. If it is too high, the founder decides the trade-off, documented, **before freezing**.
+3. **Choosing values:** the **most lenient** values that block **100% of the must-block suite** are chosen (for small details, block **or** a located review). The resulting false-block and false-alarm rates on the must-pass suite are reported. If they are too high, the founder decides the trade-off, documented, **before freezing**.
 4. **Freezing:** values go into a **versioned threshold config** (version + SHA-256 recorded in every `guard.json`), frozen at a commit before E-syn and E-real run.
 5. **After the held-out runs:** any change after seeing held-out results needs documented founder approval, a new config version, and a **fresh** held-out set.
 6. The round1 diagnostic images and their founder verdicts may be used for development checks (they are tuning-side), never for final acceptance.
@@ -368,17 +394,33 @@ BiRefNet stays available as an **R3 method**, run on source pixels.
 
 | Outcome | Definition |
 |---|---|
-| **O1 Successfully processed** | M3 produced an output (R0/R2/R3), not blocked, and the founder approves it **as is** (O1a) or **after a small fix with no CRITICAL defect** (O1b, reported separately) |
+| **O1 Automatic success** | M3 produced an output (R0/R2/R3), not blocked, and the founder approves it **as is, with no manual correction of any kind**. **Only O1 counts as automatic processing success** |
+| **O1M Approved after manual correction** | output produced and not blocked, with no artwork-loss defect, but approved only **after a manual correction** (e.g. removing leftover background, editing an edge, deciding an enclosed region by hand). A valid **manual-assisted** workflow, reported separately; **never counted as automatic success** |
 | **O2 Correctly blocked** | the guard blocked it, and the founder confirms the blocked candidate has ≥ 1 CRITICAL defect |
 | **O3 False-positive block** | the guard blocked it, but the founder would approve the candidate as is, or with MINOR defects only |
 | **O4 Correctly routed to manual** | routed to R4 by the signals, and the founder confirms that the best automatic candidate has a CRITICAL defect, or that the case needs a human decision (e.g. ambiguous enclosed regions) |
 | **O5 Unnecessary manual referral** | routed to R4, but the candidate of the route that would otherwise apply would be approved as is |
 | **O6 Unsafe pass** | an output was produced and not blocked, with ≥ 1 artwork-loss defect. **Missed artwork losses are counted per defect**, by severity (#18 definition) |
-| **O7 Passed with other defects** | an output was produced with background left, halo or other non-loss defects only |
+| **O7 Passed with other defects** | an output was produced with background left, halo or other non-loss defects only, and the founder would **not** approve it even after a small manual correction |
+
+**Precedence for produced, unblocked outputs:**
+1. any artwork-loss defect makes it **O6**;
+2. otherwise, approved as is makes it **O1**;
+3. otherwise, approved after manual correction makes it **O1M** (what was corrected is recorded);
+4. otherwise it is **O7**.
+
+**The report groups:**
+- **automatic success** (O1);
+- **manual-assisted** (O1M);
+- **correctly blocked** (O2) and **false block** (O3);
+- **sent to manual**: correctly (O4) and unnecessarily (O5);
+- **unsafe pass** (O6, per defect);
+- **other defects** (O7).
 
 **Detection vs abstention (per defect):**
 - **Specifically detected:** a specific flag or the guard's lost-region list **identifies the defect**, meaning the listed region overlaps the defect's location.
 - **Safe abstention:** a BLOCK or R4 routing that does not identify the defect. It counts as safe (the defect cannot reach production) but **not** as detection, and **not** as successful processing or artwork recovery.
+- **Manual assistance** (O1M, O4, O5) is a valid workflow, but never automatic processing success.
 - `MATTE_APPROVAL_REQUIRED` never counts as detection.
 
 **Also reported:**
@@ -395,13 +437,14 @@ BiRefNet stays available as an **R3 method**, run on source pixels.
 - The protocol document hash, image hashes, reference hashes and versions are recorded (as in #18).
 - Each held-out set is run once. Any re-run is reported together with the first, never instead of it.
 
-## 7. Acceptance criteria for the hybrid (H-criteria v1 rev 2, PROPOSED)
+## 7. Acceptance criteria for the hybrid (H-criteria v1 rev 3, PROPOSED)
 
 These are **new and separate**. They do not replace or weaken #18. **All numeric values are provisional** and must be confirmed by the founder **before** the held-out runs.
 
 - **H1, safety:** on E-syn and E-real, **0 CRITICAL artwork losses in O6** (unsafe pass), counted per defect. MINOR losses in O6 are reported separately, with a target set before the run.
 - **H2, guard:**
-  - on E-syn, 100% of candidates with injected or known losses that match a G-rule are BLOCKED;
+  - on E-syn, 100% of candidates with injected or known losses that match a G-rule are BLOCKED (small details under G6: BLOCK or a located `SMALL_DETAIL_LOST` review);
+  - this criterion says nothing about loss of artwork indistinguishable from the background (§3.5.4), which is covered only by routing (H4) and review;
   - the false-block rate (O3) is reported against a target set on T before the run.
 - **H3, R2 fidelity, per layer:**
   - **H3a source grid, before any resizing:** every pixel with alpha = 255 is bit-identical to the source RGB;
@@ -421,9 +464,10 @@ These are **new and separate**. They do not replace or weaken #18. **All numeric
   - every background-removal result requires manual approval before DTF production;
   - a BLOCKED result can be released only by another method, an edited mask, or a recorded override.
 - **H9, privacy:** as in #18. Local only, no uploads; images, references and outputs are kept out of Git.
-- **H10, useful automation** (an all-manual or all-blocking system fails):
+- **H10, useful automation** (an all-manual or all-blocking system fails). **Only O1, approved as is with no manual correction, counts toward these targets.** O1M (approved after manual correction), blocked and manual-routed images do not count, however good the final result:
   - **E-syn:** O1 ≥ 80% of images in the categories meant for R2 (flat artwork on a uniform background);
   - **E-real:** O1 ≥ 50% of all images, and O1 ≥ 70% of the images the founder labelled "flat artwork on a uniform background" before the run;
+  - O1M is reported next to O1 but is not added to it;
   - **O5 (unnecessary manual) ≤ 15%** of images and **O3 (false blocks) ≤ 10%**;
   - provisional numbers, confirmed before the run.
 
@@ -440,17 +484,17 @@ These are **new and separate**. They do not replace or weaken #18. **All numeric
 - **A (synthetic C2 ring end-to-end after SR):** this describes the BiRefNet-after-SR path. Under the hybrid, the matte runs on source pixels and flat C2-type art is expected to route to R2 or R4.
 - **"BiRefNet is the default for every opaque source":** no longer assumed.
 
-**Proposed Amendment 1, rev 2** (replaces the rev 1 *proposal* posted on #18 on 2026-10-30, before any approval; both stay on record):
+**Proposed Amendment 1, rev 3** (replaces the rev 1 and rev 2 *proposals* posted on #18 on 2026-10-30, before any approval; all stay on record):
 
-> **#18 Amendment 1 rev 2 (proposed 2026-10-30, pending founder approval).**
+> **#18 Amendment 1 rev 3 (proposed 2026-10-30, pending founder approval).**
 > 1. The A criteria and the BiRefNet-specific B measurements apply to the **R3 AI-matting route** when it is used. They stay as written for BiRefNet itself and keep being reported.
-> 2. The real-artwork held-out gate evaluates **the system that would ship**: the hybrid router with the guard (M3). M0 and M1 are reported alongside. Results use the outcome categories O1–O7 (proposal §6.4).
+> 2. The real-artwork held-out gate evaluates **the system that would ship**: the hybrid router with the guard (M3). M0 and M1 are reported alongside. Results use the outcome categories O1, O1M and O2–O7 (proposal §6.4). **Automatic success means O1 only:** approved as is, with no manual correction. Approval after manual correction (O1M) is reported separately as manual-assisted.
 > 3. **Detection vs abstention:**
 >    - A defect counts as **specifically detected** only if a specific flag or the guard's lost-region list identifies it (location overlap).
 >    - A BLOCK or R4 routing that does not identify the defect is **safe abstention**. It does not count as detection, success or artwork recovery, and is reported separately.
 >    - "Missed artwork loss" (#18 B.2) means a loss in an output that was produced and not blocked (O6).
 >    - `MATTE_APPROVAL_REQUIRED` still never counts.
-> 4. The H-criteria v1 rev 2 (proposal §7), including **H10 useful automation**, are added as a separate checklist. Nothing in #18 is weakened.
+> 4. The H-criteria v1 rev 3 (proposal §7), including **H10 useful automation, counted on O1 only**, are added as a separate checklist. Nothing in #18 is weakened.
 
 ## 9. Trade-offs
 
@@ -486,7 +530,8 @@ Each task is one branch and one PR, with its own tests, and is opened as an issu
   - category generator for synthetic fixtures with exact masks;
   - the guard's must-block / must-pass suites (data only);
   - **E-syn generated and frozen (SHA-256) before tuning;**
-  - review-tool support for outcomes O1–O7, candidate display and reference-mask comparison.
+  - review-tool support for outcomes O1, O1M and O2–O7 (including what was manually corrected), candidate display and reference-mask comparison;
+  - the small-detail must-block items and the JPEG-speckle must-pass items (§3.5.5).
 - **Out of scope:** any change to `src/` processing.
 - **Acceptance:**
   - generators are deterministic (same seed → byte-identical files);
@@ -534,12 +579,14 @@ Each task is one branch and one PR, with its own tests, and is opened as an issu
 
 ### T-411: Independent fidelity guard and blocking
 - **Scope:**
-  - `kana_engine.qa.fidelity_guard` implementing §3.5 (G1–G5, noise-floor listing, versioned threshold config);
+  - `kana_engine.qa.fidelity_guard` implementing §3.5 (G1–G6 including the small-detail evidence rule and the located `SMALL_DETAIL_LOST` flag, listing of unexplained tiny losses, versioned threshold config);
   - BLOCK semantics in the lab worker: no `output.png`, plus `candidate_*.png`, `loss_overlay.png` and `guard.json`;
   - the override record format.
   - Applied to the existing experimental `p2 --matte` path; P2 **without** `--matte` is unchanged.
 - **Acceptance:**
   - 100% of the must-block suite blocked (including a single small letter, a dot or diacritic, a hairline segment);
+  - small details below 4 px / 0.2 mm reach G6 BLOCK or a located `SMALL_DETAIL_LOST` review, reported per type;
+  - the JPEG-speckle false-alarm rate reported;
   - the must-pass false-block rate reported;
   - an r05-type synthetic loss is blocked;
   - deterministic;
@@ -558,7 +605,7 @@ Each task is one branch and one PR, with its own tests, and is opened as an issu
   - Then run E-syn once and E-real once from a clean committed checkout (`--set holdout`).
   - Write a results document.
 - **Acceptance:**
-  - H1–H10 evaluated and reported with outcomes O1–O7;
+  - H1–H10 evaluated and reported with outcomes O1, O1M and O2–O7, where automatic success is O1 only;
   - time and memory per stage and route;
   - re-runs reported together with the first run;
   - privacy rules held.
@@ -585,3 +632,12 @@ Each task is one branch and one PR, with its own tests, and is opened as an issu
   - **Evaluation authorisation:** recorded, including the rule that reference masks are made by hand from the source and never from an evaluated method's output.
   - **Tasks:** split into T-408 (evaluation workflow) and T-409 to T-412.
   - **#18:** Amendment 1 rev 2.
+- **Rev 3 (2026-10-30):** the founder approved the architecture, the ADR-17 direction, the task split and the evaluation plan, with two clarifications:
+  - **H10 counts only images approved as is.** A new outcome, O1M ("approved after manual correction"), is a valid manual-assisted workflow but never automatic success. O1 is now as-is only, and there are precedence rules for produced outputs.
+  - **Small critical details are judged on evidence:**
+    - G6 replaces "tiny losses never block": contrast, context and lossless-source evidence lead to BLOCK, or to a located `SMALL_DETAIL_LOST` review;
+    - losses with no evidence are listed;
+    - small-detail must-block items (Armenian marks and punctuation, dots, hairlines) and JPEG-speckle must-pass items are added.
+  - **Limits, stated explicitly:** the guard cannot detect loss of artwork that is indistinguishable from the background.
+  - **#18:** Amendment 1 rev 3.
+  - **All thresholds stay provisional** until evaluated.
