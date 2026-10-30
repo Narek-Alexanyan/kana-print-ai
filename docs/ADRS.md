@@ -1,6 +1,6 @@
 # KANA Print AI — Architecture Decision Records
 
-**Date:** 2026-10-26 · **Updated:** 2026-10-27 (ADR-03, ADR-04 status; ADR-13–15 added) · Each ADR states its status, decision or recommendation, rationale, unknowns and the experiment that settles it.
+**Date:** 2026-10-26 · **Updated:** 2026-10-27 (ADR-03, ADR-04 status; ADR-13–15 added), 2026-10-30 (ADR-17 proposed) · Each ADR states its status, decision or recommendation, rationale, unknowns and the experiment that settles it.
 
 Statuses:
 - **Accepted**: decided and in effect.
@@ -193,6 +193,72 @@ Statuses:
   - after the first real customer artwork batch (default model, review thresholds);
   - if a memory-efficient export of BiRefNet's deformable-convolution decoder becomes available (it is what needs 6+ GB at 1024);
   - when T-403 (isnet-anime) adds a second matte model.
+- **Revisited (2026-10-30):** after the first real batch, ADR-17 (Proposed) recommends superseding this ADR **in part**. The text above is kept unchanged as the record of the decision taken on 2026-10-29.
+
+### ADR-17 — Hybrid, fidelity-first background removal (revisits ADR-16)
+- **Status:** Proposed (2026-10-30), issue #23. Awaiting founder review. Nothing implemented; P2 and the T-402b criteria (#18) unchanged.
+- **Context:**
+  - The first real-artwork batch (round1, commit 4e28396) included r05, a flat logo: a red disc with white lettering on a near-white background.
+  - The ADR-16 path (Real-ESRGAN, then BiRefNet-512 on the print-size pixels, then the rules) made **32.7% of the disc transparent**: the red inside the letters, a wedge of the disc, and a distorted outline.
+  - Stage isolation:
+    - the **model's raw output** causes it (32.3%); the refinement and rules change ~0.02%;
+    - running the model on the original pixels still loses **14.8%**, so SR doubles the damage and also shifts colours (p99 75 levels);
+    - `MATTE_DROPPED_ARTWORK` fired, but the output was still written.
+  - A deterministic prototype (remove only border-connected background, un-mix a 3-px edge band, Lanczos to print size) kept **99.93% of the red and 99.94% of the white lettering**, changed opaque RGB by ≤ 1 level (p99) and took **0.25 s**, against ~126 s.
+  - Single image; other limits are in the proposal.
+  - Full evidence: `docs/research/hybrid_prepress_proposal.md` §1.
+- **Decision (proposed):**
+  - **Route background removal per job** from measured signals (alpha, frame background model on all four sides, narrow-neck leaks, edge profile, enclosed regions, flatness, low contrast, compression). Routes:
+    - **R0** keep the existing alpha;
+    - **R1** keep the background;
+    - **R2** deterministic exterior removal for qualifying flat art;
+    - **R3** AI matting for complex images;
+    - **R4** manual/guided for anything uncertain.
+  - Mode B reconstruction stays a separate, explicit choice (SPEC §4). **An uncertain route never produces a result marked successful.**
+  - **Background removal runs on the source pixels.** Enlargement (Lanczos, SR on RGB with the alpha resized separately, vectorising) is a separate, later choice, and the alpha is never re-estimated from SR output.
+  - **A method-independent fidelity guard:**
+    - where a background colour is known, pixels clearly unlike it may not be made transparent beyond a frozen threshold;
+    - otherwise the result is **BLOCKED**: no `output.png`, diagnostics kept, routed to R4, released only by another method, an edited mask, or a recorded override.
+    - REVIEW alone is not a safeguard.
+  - **Enclosed background-coloured regions** are kept and listed for a decision. They are never auto-filled or auto-cut.
+  - **Manual approval** for every background-removal result stays.
+- **Supersedes from ADR-16, once approved:**
+  - "matte after super-resolution on print-size pixels";
+  - BiRefNet as the default for every opaque source.
+- **Keeps from ADR-16:**
+  - onnxruntime without torch;
+  - pinned weights and licence records;
+  - the isolated capped matte task and the 4 GB cap;
+  - flags instead of silent fixes;
+  - opt-in;
+  - manual approval.
+  - BiRefNet remains an R3 method.
+- **Alternatives considered:**
+  - BiRefNet-first with more flags;
+  - BiRefNet on source pixels as universal;
+  - larger or other models as universal;
+  - deterministic only;
+  - automatic AI + certainty fusion (fogs glows);
+  - hosted APIs;
+  - manual-only.
+  - All are rejected as universal: proposal §5.
+- **Trade-offs:**
+  - **fidelity:** preserved on flat art where R2 applies; ambiguity asked, not guessed;
+  - **speed:** R2 is sub-second (measured once), and SR leaves the background-removal path;
+  - **memory:** R2 is small (to be measured); R3 unchanged;
+  - **maintenance:** more deterministic code of our own (signals, router, guard, R4 flow), all unit-testable;
+  - **operator effort:** R4 questions add work; their share is measured.
+- **Unknowns:**
+  - the signal ranges and guard thresholds;
+  - the R4 share;
+  - the halo behaviour of Lanczos alpha;
+  - how often background-coloured artwork touches the exterior (the guard's blind spot, which must route to R4).
+- **Settled by:** the controlled evaluation in the proposal §6:
+  - tuning set separate from synthetic and real held-out sets;
+  - categories: flat logos, near-black on black, white on white, intentional holes, fine Armenian/Latin text, photos, gradients/shadows/glow, JPEG artefacts;
+  - M0 current vs M1 BiRefNet on source vs M2 deterministic vs M3 router vs manual references;
+  - thresholds frozen before the held-out run.
+  - Acceptance: H-criteria v1 (proposal §7), plus #18 Amendment 1 (proposal §8), which leaves the approved #18 criteria unweakened.
 
 ## Required experiments (index)
 
