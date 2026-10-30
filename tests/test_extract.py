@@ -58,7 +58,9 @@ def test_geek_dj_type_logo_is_extracted_exactly():
     assert (res.rgba[..., :3][op] == rgb[op]).all()  # opaque pixels: source RGB bit for bit
     assert (a[:20, :20] == 0).all()  # exterior removed
     assert guard.check(rgb, a, 280, lossless=True).status == guard.NO_LOSS_FOUND
-    assert res.decisions and all(d["kept"] == "opaque" for d in res.decisions)
+    assert res.decisions and all(d["kept"] == "opaque" and d["status"] == "unresolved" for d in res.decisions)
+    assert res.metrics["operator_decisions_required"] == len(res.decisions)
+    assert any("UNRESOLVED" in n for n in res.notes)
     kept = extract.apply_suggestions(res)
     assert (kept[..., 3][letters > 0.9] == 255).all()  # thick red walls: not suggested transparent
 
@@ -199,3 +201,14 @@ def test_tuning_set_results(tmp_path):
     assert s["r2_guard"][guard.NO_LOSS_FOUND] == s["extracted"]
     assert s["r2_decisions"]["suggest_transparent_wrong"] <= 1
     assert s["r2_seconds_max"] < 1.0
+
+
+def test_the_unapproved_suggestion_is_never_applied_outside_evaluation():
+    """Founder decision 2026-10-30: the thin-wall rule is not approved; only the evaluation comparison may use it."""
+    src = REPO / "src" / "kana_engine"
+    users = sorted(
+        str(p.relative_to(src))
+        for p in src.rglob("*.py")
+        if "apply_suggestions(" in p.read_text(encoding="utf-8") and p.name != "extract.py"
+    )
+    assert users == ["lab/evalset/compare_extract.py"], users

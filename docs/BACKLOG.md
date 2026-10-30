@@ -189,7 +189,7 @@
 - **Doc:** `docs/research/fidelity_guard.md`.
 
 ### T-410 — Deterministic exterior background extraction, R2 (hybrid, ADR-17) · [#30](https://github.com/Narek-Alexanyan/kana-print-ai/issues/30)
-- **Status:** in review. T-409 and T-412 are not started.
+- **Status:** EXPERIMENTAL standalone component (merge approved 2026-10-30); acceptance targets not all met: #32. Grouped enclosed-region decisions: #33. T-409 and T-412 are not started.
 - **Scope:**
   - `kana_engine.extract`: border-connected background removal on the source grid;
   - enclosed regions kept and listed, with an unapproved thin-wall suggestion;

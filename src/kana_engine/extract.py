@@ -329,10 +329,13 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
                     "question": "intended transparent hole, or intentional colour?",
                     "wall_half_thickness_px": round(wall, 2),
                     "suggestion": "transparent" if wall <= cfg.thin_wall_px else "unknown",
-                    "suggestion_rule": "thin-wall (letter counter / outline interior); NOT applied by default",
+                    "suggestion_rule": "thin-wall (letter counter / outline interior); NOT approved, never applied",
+                    "status": "unresolved",  # an operator decision is required (founder, 2026-10-30)
                 }
             )
     metrics["enclosed_regions"] = len(decisions)
+    # unresolved enclosed regions: the result must not be treated as approvable as is until an operator decides
+    metrics["operator_decisions_required"] = len(decisions)
     metrics["enclosed_area_px"] = sum(int(x["area_px"]) for x in decisions)
     if len(decisions) > cfg.max_enclosed:
         reasons.append(R_TOO_MANY_DECISIONS)
@@ -426,7 +429,8 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
     notes = []
     if decisions:
         notes.append(
-            f"{len(decisions)} background-coloured regions enclosed by artwork were KEPT opaque: decide "
+            f"{len(decisions)} UNRESOLVED: background-coloured regions enclosed by artwork were KEPT opaque. An "
+            "operator decision is required before this result can count as approved as is. Decide "
             "whether each is an intended transparent hole or intentional colour"
         )
     notes.append(
@@ -437,8 +441,9 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
 
 
 def apply_suggestions(res: ExtractResult) -> np.ndarray:
-    """RGBA with every 'transparent' suggestion applied. The thin-wall rule is NOT approved: use it only to show
-    what it would do; production may apply a rule only after explicit founder approval (ADR-17)."""
+    """RGBA with every 'transparent' suggestion applied, FOR COMPARISON ONLY (evaluation sheets). The thin-wall rule
+    is NOT approved (founder, 2026-10-30): no production path may call this; a rule may be applied only after
+    explicit founder approval (ADR-17)."""
     if res.rgba is None:
         raise ValueError("nothing to apply: the result was refused")
     out = res.rgba.copy()

@@ -1,6 +1,7 @@
 # Deterministic exterior background extraction, route R2 (T-410)
 
 **Status:**
+- **EXPERIMENTAL standalone component.** Not production-ready. The T-410 acceptance targets are **not all met** (§7).
 - Implemented in `src/kana_engine/extract.py` (issue #30; ADR-17; proposal `docs/research/hybrid_prepress_proposal.md` §3.2–§3.4 and §4).
 - **All thresholds are PROVISIONAL** (config `x1-provisional`). They were developed on the tuning set and the round1 diagnostic images only.
 - **Not wired into P2 or any production path** (integration is T-412).
@@ -26,8 +27,11 @@ It works on the source grid (original pixels and resolution). There is no model,
    - **isolated specks** (≤ 6 px, ≤ 48 levels) are returned to it.
    - If this removes an unusual amount (> 8 px per boundary pixel), R2 refuses.
 4. **Enclosed background-coloured regions are kept opaque and listed as decisions.** Examples: r05's white lettering, letter counters, intentional white or black.
-   - They are **never filled or cut automatically**.
-   - Each carries a **suggestion** from the thin-wall rule, "transparent" when the surrounding artwork is a letter stroke or a hairline frame. **It is not applied by default:** ADR-17 requires founder approval for any automatic rule.
+   - They are **never filled or cut automatically**. Each is marked `status: unresolved`, and the result reports `operator_decisions_required`.
+   - Each carries a **proposed classification** from the thin-wall rule, "transparent" when the surrounding artwork is a letter stroke or a hairline frame.
+   - **The rule is NOT approved** (founder, 2026-10-30): 100 correct and 1 wrong on the tuning set is not enough evidence for destructive edits. No production path applies it; only the evaluation comparison shows what it would do (enforced by a test).
+   - **An output with unresolved, print-relevant enclosed regions is never "approved as is"** (never O1).
+   - Grouped operator review is proposed in #33.
 5. **Edge band** (≤ 3 px next to the exterior):
    - alpha = projection of (pixel − background) onto (artwork colour − background);
    - RGB = the artwork colour, decontaminated so no background fringe shows on dark garments.
@@ -141,3 +145,25 @@ kana-lab extract --source logo.png --out logo_r2.png          # exit 1 and no PN
 kana-lab evalset compare-extract --set tuning_v1 [--birefnet] [--sheets runs/t410-tuning/sheets] [--records cmp.json]
 .venv/bin/python research/t410_round1_compare.py --images dataset/real_review --run runs/real-review/round1
 ```
+
+## 7. Acceptance status (not fully accepted)
+
+The T-410 targets (issue #30) **stay as written**. These cases do **not** meet them, and they are not presented as passed:
+
+| Gap | Measured | Target | Follow-up |
+|---|---|---|---|
+| JPEG q90 fine text | IoU **0.948** | IoU ≥ 0.99, thin-part IoU ≥ 0.98 | #32 |
+| Thin elements next to undecided holes | thin-part IoU **0.81–0.90** | ≥ 0.98 | #32 |
+| Unresolved enclosed regions | kept opaque and listed; many on real images (r01: 172, r05: 169); no automatic decision | an approved decision path | #32, #33 |
+| Artwork touching a same-coloured exterior | removed as background; invisible to R2 and the guard | routed to manual before R2 | #32, #29 |
+| Refusals on the diagnostic set | **11 of 19** refused | coverage reported on E-real; refused images routed to R3/R4 | #32 |
+
+**What was met:**
+- 0 elements lost on the tuning set;
+- opaque RGB bit-identical;
+- the guard finds no loss on any extraction;
+- flat categories extracted and manual-routing categories refused;
+- speed;
+- P2 unchanged.
+
+**Merged as EXPERIMENTAL** (founder, 2026-10-30): standalone, not wired into P2, no automatic destructive enclosed-region decisions, frozen held-out sets untouched. Issue #30 stays open until the founder approves its acceptance status.
