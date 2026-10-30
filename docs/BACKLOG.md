@@ -166,7 +166,7 @@
 - **Tests:** end-to-end synthetic; golden; skip/error when weights are missing (clear message, exit 2).
 
 ### T-408 — Evaluation workflow and frozen test datasets (hybrid, ADR-17) · [#25](https://github.com/Narek-Alexanyan/kana-print-ai/issues/25)
-- **Status:** in review (authorised 2026-10-30; the only hybrid task started). T-409 to T-412 are not started.
+- **Status:** done (PR #26, merged 2026-10-30).
 - **Scope:**
   - `kana_engine.lab.evalset`: deterministic synthetic designs (8 categories, exact alpha, annotated small details);
   - `tuning_v1` and frozen `holdout_syn_v1` (hash locks committed, images git-ignored);
@@ -178,4 +178,13 @@
   - `kana-lab evalset`.
 - **Protocol:** `docs/research/hybrid_eval_protocol.md`.
 - **Not touched:** the production processing pipeline.
+
+### T-411 — Independent fidelity guard and blocking (hybrid, ADR-17) · [#27](https://github.com/Narek-Alexanyan/kana-print-ai/issues/27)
+- **Status:** in review. T-409, T-410 and T-412 are not started.
+- **Scope:**
+  - `kana_engine.guard`: colour-proven artwork loss, rules G1 to G6 (provisional), blocking contract (no `output.png` when BLOCKED; recorded override);
+  - `kana-lab guard`;
+  - calibration on the tuning set only (`evalset calibrate-guard`).
+- **Not wired** into P2 or production.
+- **Doc:** `docs/research/fidelity_guard.md`.
 - **Dependencies:** T-402.

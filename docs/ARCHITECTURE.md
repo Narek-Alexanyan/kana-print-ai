@@ -43,6 +43,8 @@ src/kana_engine/
     realesrgan.py   RealESRGAN (Upscaler): load() checks licence/runtime/weights; torch/spandrel, extra `sr`
     birefnet.py     BiRefNet (Matter): author's ONNX exports on onnxruntime CPU, extra `matte`; whole image at the
                     model's input size (512 or 1024), then a guided filter rebuilds the alpha at full resolution
+  guard.py        independent fidelity guard (T-411): colour-proven artwork loss -> BLOCKED (no output.png),
+                  located small-detail review, or no loss found; imports no method (docs/research/fidelity_guard.md)
   matte.py        shared matte step for opaque sources (T-402): load_matter(), anti-halo and dark-guard rules,
                   MATTE_* review findings; never changes RGB, never silently restores or removes artwork
   prepress.py     W1 from transparency = Photoshop "Contract by r px" (disk erosion, soft edges kept)
@@ -66,6 +68,7 @@ src/kana_engine/
 - `core` imports nothing from the package.
 - `adapters`, `prepress`, `qa` and `tiff` use `core` (`tiff` may also use `prepress`), never `lab` or `cli`.
 - `matte` uses `core` and `adapters`; nothing below it (`core`, `adapters`, `prepress`, `qa`) imports it.
+- `guard` imports nothing from the engine (no method, adapter, lab or model code), so it judges every method the same way.
 - `lab` may use everything except `cli`.
 - Importing the product path (`tiff.make`, `prepress`, `qa`, `matte`) does not load the lab or torch.
 

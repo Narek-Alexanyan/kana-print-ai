@@ -227,7 +227,7 @@ Every expected item gets exactly one outcome. Nothing is left out of coverage: p
 | Criterion | Computed by | Ready now |
 |---|---|---|
 | H1: 0 CRITICAL losses in produced, unblocked outputs | `outcomes.summarise` → `H1_zero_critical_missed` | yes (given reviews) |
-| H2: guard blocks the must-block cases; false-block rate | the guard (T-411) over `suite.json` | data ready; guard is T-411 |
+| H2: guard blocks the must-block cases; false-block rate | `kana_engine.guard` (T-411) over `suite.json`: `evalset calibrate-guard` (tuning only); held-out scoring in T-412 | guard ready; held-out run is T-412 |
 | H3: source-grid bit-identity, edge band, enlargement | exact `gt_alpha.png` + sources | data ready; metrics with T-410/T-412 |
 | H4–H5: routing honesty, enclosed regions | route plans (T-409); `transparent_hole`, `letter_counter` and `intentional_white` elements | data ready |
 | H6–H8: original pixels, performance, approval | run records (`EvalRun`: timings, memory, configs) | format ready |

@@ -169,6 +169,17 @@ def _cmd_evalset(a: argparse.Namespace) -> int:
             print(p, file=sys.stderr)
         print(f"{a.action}: " + ("OK" if not problems else f"{len(problems)} problems"))
         return 0 if not problems else 1
+    if a.action == "calibrate-guard":
+        from kana_engine.lab.evalset import calibrate
+
+        if not a.set:
+            raise ValueError("calibrate-guard needs an explicit --set (tuning sets only)")
+        res = calibrate.run(a.set, root)
+        rows = res.pop("rows")
+        if a.records:
+            Path(a.records).write_text(json.dumps({**res, "rows": rows}, ensure_ascii=False, indent=1))
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        return 0
     if a.action == "outcomes":
         if not a.records:
             raise ValueError("outcomes needs --records FILE (JSON list of item records)")
@@ -183,6 +194,31 @@ def _cmd_evalset(a: argparse.Namespace) -> int:
         print(json.dumps(summary, ensure_ascii=False, indent=1))
         return 0
     return 2
+
+
+def _cmd_guard(a: argparse.Namespace) -> int:
+    """Independent fidelity guard (T-411): judge a background-removal candidate against its source."""
+    from kana_engine import guard
+
+    out = Path(a.out)
+    if a.action == "override":
+        if not (a.who and a.why and a.accept):
+            raise ValueError("override needs --who, --why and --accept (comma list of blocking finding ids)")
+        p = guard.override(out, method=a.method, who=a.who, why=a.why, accepted=a.accept.split(","))
+        print(f"released {p} by recorded override (see {out / 'override.json'})")
+        return 0
+    if not (a.source and a.candidate and a.print_width_mm):
+        raise ValueError("check needs --source, --candidate and --print-width-mm")
+    lossless = None if a.source_kind == "auto" else a.source_kind == "lossless"
+    res = guard.release(
+        Path(a.source), Path(a.candidate), out, method=a.method, print_width_mm=a.print_width_mm, lossless=lossless
+    )
+    rules = sorted({f["rule"] for f in res.findings if f["blocking"]})
+    print(f"{res.status}  reasons={','.join(res.reasons)}  blocking_rules={','.join(rules) or '-'}")
+    print(f"guard.json: {out / 'guard.json'}" + ("" if res.blocked else f"  output: {out / 'output.png'}"))
+    if res.blocked:
+        print(f"NOT released: no output.png. Review {out / 'loss_overlay.png'}; ids: {','.join(res.blocking_ids())}")
+    return 1 if res.blocked else 0
 
 
 def _cmd_tiff(a: argparse.Namespace) -> int:
@@ -363,6 +399,7 @@ def build_parser() -> argparse.ArgumentParser:
             "check-disjoint",
             "check-refs",
             "outcomes",
+            "calibrate-guard",
         ],
     )
     e.add_argument("--set", help="synthetic set id, always explicit (see `evalset list`)")
@@ -375,6 +412,19 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--expected", help="outcomes: JSON list of every item id that must have an outcome")
     e.add_argument("--kind", choices=["real", "synthetic"], default="real", help="outcomes: which H10 targets")
     e.set_defaults(fn=_cmd_evalset)
+
+    g = sub.add_parser("guard", help="independent fidelity guard (T-411): block destructive background removal")
+    g.add_argument("action", choices=["check", "override"])
+    g.add_argument("--source", help="check: the opaque source image (PNG/JPEG)")
+    g.add_argument("--candidate", help="check: RGBA result or alpha mask (any resolution)")
+    g.add_argument("--print-width-mm", type=float, help="check: print width (sizes in mm)")
+    g.add_argument("--source-kind", choices=["auto", "lossless", "lossy"], default="auto")
+    g.add_argument("--out", required=True, help="fresh folder for guard.json, and output.png only if not blocked")
+    g.add_argument("--method", default="candidate", help="method id, used in candidate_<method>.png")
+    g.add_argument("--who", help="override: who releases a blocked result")
+    g.add_argument("--why", help="override: why")
+    g.add_argument("--accept", help="override: comma list of every blocking finding id accepted")
+    g.set_defaults(fn=_cmd_guard)
 
     s = sub.add_parser("schema", help="print the results.json JSON Schema")
     s.add_argument("--out")

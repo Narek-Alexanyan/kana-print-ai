@@ -16,6 +16,8 @@ FORBIDDEN = {
     "qa": {"adapters", "matte", "prepress", "tiff", "lab", "cli"},
     "tiff": {"adapters", "qa", "lab", "cli"},
     "lab": {"cli"},
+    # the fidelity guard judges any method's result, so it may not depend on any method (ADR-17, T-411)
+    "guard": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
 }
 
 
@@ -58,6 +60,7 @@ def test_engine_imports_without_lab_or_torch():
 
     code = (
         "import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa, kana_engine.matte; "
+        "import kana_engine.guard; "
         "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
         "assert not bad, bad"
     )
