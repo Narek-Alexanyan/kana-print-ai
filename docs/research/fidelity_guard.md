@@ -9,6 +9,18 @@
 - **A destructive background-removal result is BLOCKED.** It is not released as `output.png` and never merely marked REVIEW.
 - **A correct result passes without noise,** so automatic processing stays useful.
 
+## 0. What a guard result means (read this first)
+
+- **`NO_LOSS_FOUND` (a "pass") means only this:** the guard found no artwork removal that **it can detect**. It does **not** mean the artwork is correct, complete or print-ready.
+- **`NOT_APPLICABLE` or any inconclusive result is never proof of safety.** It means the guard could not check.
+- **What the guard checks:** artwork **removal** only (§5). It does not check for:
+  - holes that were wrongly filled;
+  - background left behind;
+  - colour changes;
+  - print quality.
+- **Manual approval** before DTF production stays mandatory for every background-removal result.
+- **Remaining risks** are recorded as acceptance criteria for T-412 in **issue #29**.
+
 ## 1. Independence
 
 - The guard imports **nothing** from the engine: no matte, extraction, adapter, lab or model code. Only numpy, OpenCV and pyvips.
@@ -107,8 +119,17 @@ Decisions:
 
   Routing (T-409: low contrast or narrow-neck → manual) and human review must cover it. Transparent regions enclosed by artwork are listed so a reviewer can check them.
 - **Semi-transparency needs strong contrast:** colour proves opacity only up to `a_min`. Artwork whose colour is close to the background (dark grey on black, a dark gradient on blue) can be made 50% transparent **without proof**. These are the only `block` cases missed on the tuning set (4 of 54).
+- **Blind-spot result on the tuning set:** **13 of 13** cases where artwork matching the background was removed were **not detected**. This is expected and documented, never counted as caught.
+- **Filled holes and background left behind are not detected.** The guard detects artwork **removal** only.
+  - An intended transparent hole that a method fills: **4 of 4** `fill_hole` cases were not blocked, which is correct for this guard but means it does not catch them.
+  - Exterior background left opaque: also not caught.
+  - Both need a separate check (enclosed-region rules H5; issue #29).
 - **Rim width:** a removal up to about 2.5 px deep along the **outer** edge of thick shapes is treated as edge erosion. Narrower real losses there are not reported.
-- **Not applicable:** non-uniform backgrounds (photos, textures, gradients) are not checked.
+- **Photographic and textured backgrounds:** the guard is `NOT_APPLICABLE` (photos, textures, gradients, frames that are not uniform). Such results are REVIEW at best and are never counted as checked.
+- **Soft transparency** (glows, shadows, feathered edges):
+  - correct soft alphas pass;
+  - cutting faint tails (proven alpha < 0.25) is **not detected**;
+  - making soft artwork more transparent is often unprovable (see semi-transparency above).
 - **Thresholds are provisional:** they are tuned on synthetic data only and must be evaluated (T-412) before any production use.
 
 ## 6. Calibration on the tuning set (`tuning_v1`; held-out never used)
@@ -118,10 +139,10 @@ Command: `kana-lab evalset calibrate-guard --set tuning_v1` (it refuses held-out
 | Expected | Result (applicable cases) | Not applicable (textured background) |
 |---|---|---|
 | pass (exact, exact on JPEG q60/75/90, 1-px erosion of thick shapes) | **38 / 38 correct**: 0 false blocks, 0 false alarms | 6 |
-| block | **50 / 54 blocked**; 4 missed, all `semi_transparent` on artwork close to the background colour (§5) | 9 |
+| block | **50 / 54 blocked**; **4 missed**: `semi_transparent` on t1-black_on_black-1/2/3 (dark grey on black) and t1-soft_edges-1 (dark gradient on blue). Colour cannot prove the opacity there (§5) | 9 |
 | block or located review (small details incl. tiny ones) | **16 / 16** blocked or flagged at the element | 3 |
-| not guard scope (intended hole filled) | 4 / 4 not blocked | — |
-| guard blind spot (background-coloured artwork removed) | 13 / 13 not detected, **as documented** | — |
+| not guard scope (intended hole filled) | 4 / 4 not blocked: **hole filling is not detected by this guard** (§5) | — |
+| guard blind spot (background-coloured artwork removed) | **13 / 13 not detected**, as documented (§5) | — |
 
 **Speed** on the tuning items (~1–1.7 MP): 0.07 s mean and 0.13 s max per check. On a 20 MP synthetic image: 1.4–1.6 s.
 
