@@ -22,6 +22,8 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png"}
 LOCK_NAME = "evalset.lock.json"
 NEAR_DUP_HAMMING = 6  # dHash bits (of 64)
 NEAR_DUP_MAD = 10.0  # mean abs difference of 32x32 grey thumbnails (0..255)
+EDGE_MIN_PX = 50  # check-refs: soft-edge pixels needed to compare edges
+EDGE_SAME_SHARE = 0.95  # share of identical soft-edge pixels that marks a mask as derived from an output
 
 
 def _sha(p: Path) -> str:
@@ -162,7 +164,7 @@ def check_disjoint(holdout: Path, against: list[Path]) -> list[str]:
 
 def _alpha_of(p: Path) -> np.ndarray | None:
     """Alpha band, or the single band of a mask file; None for an opaque output image."""
-    im = pyvips.Image.new_from_file(str(p))
+    im = pyvips.Image.new_from_buffer(p.read_bytes(), "")  # bypass the libvips file-name cache
     if im.bands in (2, 4):
         band = im.extract_band(im.bands - 1)
     elif im.bands == 1:
@@ -202,8 +204,15 @@ def check_refs(images: Path, refs: Path, against_runs: list[Path] | None = None)
             continue
         for p in sized.get((r.width, r.height), []):
             b = _alpha_of(p)
-            if b is not None and float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) < 0.5:
+            if b is None:
+                continue
+            if float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) < 0.5:
                 out.append(
                     f"{ref.name}: practically identical to algorithm output {p}; references must be made by hand"
                 )
+                continue
+            # an edited copy keeps the algorithm's anti-aliasing: compare only the soft edge pixels
+            band = ((a > 0) & (a < 255)) | ((b > 0) & (b < 255))
+            if int(band.sum()) >= EDGE_MIN_PX and float((a[band] == b[band]).mean()) >= EDGE_SAME_SHARE:
+                out.append(f"{ref.name}: its edges match algorithm output {p} pixel for pixel; looks derived from it")
     return out

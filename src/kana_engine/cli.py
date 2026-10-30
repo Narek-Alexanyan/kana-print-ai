@@ -136,6 +136,8 @@ def _cmd_evalset(a: argparse.Namespace) -> int:
             info = sets.lock_info(sid) if (sets.LOCK_DIR / f"{sid}.json").exists() else {"content_sha256": "(no lock)"}
             print(f"{sid:16} role={spec.role:8} items={len(sets.item_plan(spec)):3} lock={info['content_sha256']}")
         return 0
+    if a.action in ("generate", "verify") and not a.set:
+        raise ValueError(f"{a.action} needs an explicit --set (see `kana-lab evalset list`)")
     if a.action == "generate":
         out = sets.generate(a.set, root)
         print(f"generated {out}; matches the committed lock {sets.lock_info(a.set)['content_sha256'][:16]}")
@@ -171,7 +173,13 @@ def _cmd_evalset(a: argparse.Namespace) -> int:
         if not a.records:
             raise ValueError("outcomes needs --records FILE (JSON list of item records)")
         recs = [outcomes.ItemRecord.model_validate(r) for r in json.loads(Path(a.records).read_text())]
-        summary = outcomes.summarise(recs, outcomes.H10Targets.for_set(a.kind))
+        if a.expected:
+            expected = json.loads(Path(a.expected).read_text())
+        elif a.set:
+            expected = [i for i, *_ in sets.item_plan(sets.SETS[a.set])]
+        else:
+            raise ValueError("outcomes needs --expected FILE (JSON list of item ids) or --set, so no item is left out")
+        summary = outcomes.summarise(recs, outcomes.H10Targets.for_set(a.kind), expected)
         print(json.dumps(summary, ensure_ascii=False, indent=1))
         return 0
     return 2
@@ -357,13 +365,14 @@ def build_parser() -> argparse.ArgumentParser:
             "outcomes",
         ],
     )
-    e.add_argument("--set", default="holdout_syn_v1", help="synthetic set id (see `evalset list`)")
+    e.add_argument("--set", help="synthetic set id, always explicit (see `evalset list`)")
     e.add_argument("--root", default="dataset/eval", help="where synthetic sets are written (git-ignored)")
     e.add_argument("--images", help="real-*: folder of private images (only read)")
     e.add_argument("--refs", help="real-*: folder of manual reference masks (default <images>/refs)")
     e.add_argument("--role", choices=["holdout_real", "diagnostic"], default="holdout_real")
     e.add_argument("--against", action="append", help="check-disjoint/check-refs: other set or runs folder")
     e.add_argument("--records", help="outcomes: JSON list of item records")
+    e.add_argument("--expected", help="outcomes: JSON list of every item id that must have an outcome")
     e.add_argument("--kind", choices=["real", "synthetic"], default="real", help="outcomes: which H10 targets")
     e.set_defaults(fn=_cmd_evalset)
 

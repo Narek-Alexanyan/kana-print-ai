@@ -33,10 +33,27 @@
   - It refuses any set whose files do not match the committed lock.
   - T-409 to T-411 must load data only through it, with `purpose="tuning"`.
 - **Not looked at:** the held-out images were generated once at freeze time and have not been viewed. Development uses `tuning_v1` and round1 only.
+- **No accidental use through normal commands:**
+  - every `evalset` command that touches a synthetic set needs an explicit `--set` (no default);
+  - only the set definitions (`sets.py`) name the held-out set (a test enforces it);
+  - every evaluation open of a held-out set appends a line to `ACCESS_LOG.jsonl` in the set folder (time, git commit, dirty flag, command), and `open_set` reports `prior_evaluations`, so a re-run is visible and is reported together with the first run.
 - **Real held-out set:**
   - it must not contain any round1 image, nor a re-saved, resized or re-compressed version of one;
   - checked by `kana-lab evalset check-disjoint` (exact SHA-256 plus perceptual dHash and thumbnail difference).
 - **No tuning on held-out results.** Any threshold change after a held-out run needs documented founder approval, a new config version and a **new** held-out set (proposal §3.5.5).
+
+### 1.2 What the synthetic held-out set can and cannot show
+
+Different seeds, ids and words **do not make a different artwork distribution**:
+- `holdout_syn_v1` is drawn from the **same recipe families** as `tuning_v1`;
+- it tests generalisation to unseen parameter draws (sizes, colours, shapes, words, glyph shapes, JPEG pairings) and gives **exact** answers;
+- it cannot show how a method behaves on artwork unlike the recipes.
+
+So:
+- passing on `holdout_syn_v1` is **necessary but not sufficient**;
+- **acceptance also requires the real held-out set** (≥ 20 unseen customer images), which is the test of distribution shift;
+- synthetic and real results are reported separately and never pooled;
+- a synthetic result alone never authorises production use.
 
 ## 2. Synthetic designs (exact ground truth)
 
@@ -150,32 +167,50 @@ plus the SHA-256 of each reference mask present at freeze time. `real-verify` re
 
 ## 5. Real artwork: privacy and reference masks
 
-- **Privacy:** customer images, reference masks, previews, verdicts and locks stay in git-ignored folders on this computer. Nothing is uploaded; there are no external services, analytics or paid APIs. The tools **only read** images and write only the lock JSON.
+- **Privacy:** customer images, reference masks, previews, verdicts and locks stay in git-ignored folders on this computer. `scripts/check_tracked_files.py` (run in CI) also blocks generated review artefacts by name (`review.html`, `report.html`, `provenance.json`, `evalset.lock.json`, `suite.json`, `ACCESS_LOG.jsonl`, `verdicts-*.json`, `summary*.md`). Nothing is uploaded; there are no external services, analytics or paid APIs. The tools **only read** images and write only the lock JSON.
 - **Reference masks:**
   - made **by hand in Photoshop from the source alone**, without opening or editing any algorithm output;
   - saved as `refs/<image stem>.png` (single grey band, or alpha channel), same size as the source.
 - **`check-refs`:**
   - rejects a mask whose size differs from its source;
-  - rejects a mask that is practically identical (mean difference < 0.5 levels) to any algorithm output found under the given runs folders (`matte_alpha.png`, the alpha of `output.png`, `candidate_*.png`).
+  - rejects a mask that is practically identical (mean difference < 0.5 levels) to any algorithm output found under the given runs folders (`matte_alpha.png`, the alpha of `output.png`, `candidate_*.png`);
+  - rejects a mask whose soft edge pixels match such an output pixel for pixel (≥ 95% identical), which catches touched-up copies of an algorithm mask;
+  - masks are hash-locked at `real-freeze` time; `real-verify` reports any later change.
   - **The ground truth is never an evaluated method's output.**
 - **Real images without a reference:** founder judgement per defect only, with no IoU (#18 rule).
 - **Before the real held-out run,** the founder labels each image's category and whether it is "flat artwork on a uniform background", so the H10 subsets are fixed in advance.
 
 ## 6. Outcomes (`evalset/outcomes.py`)
 
-Each image gets one outcome:
+Every expected item gets exactly one outcome. Nothing is left out of coverage: pass `--expected` or `--set` to `kana-lab evalset outcomes`.
 
 | Outcome | Meaning | Counts as automatic success? |
 |---|---|---|
 | **O1** | output produced, not blocked, approved **as is with no manual correction** | **yes, the only one** |
 | **O1M** | output produced, no artwork loss, approved **after a manual correction** (what was corrected is recorded) | no (manual-assisted) |
 | O2 | blocked, and the candidate has a CRITICAL defect | no (correct safe abstention) |
-| O3 | blocked, but the candidate was approvable (as is, or MINOR only) | no (false block) |
-| O4 | sent to manual, and the candidate had a CRITICAL defect, needed a human decision, or needed a manual correction | no (correct referral) |
-| O5 | sent to manual, but the candidate would have been approved as is | no (unnecessary referral) |
+| O3 | blocked, but the candidate was approvable (as is, or with MINOR problems only) | no (false block) |
+| **O4** | **justified manual referral**: the candidate genuinely needed a manual correction (even a minor one, if it was necessary for print acceptance), or had a CRITICAL defect, or needed a human decision **for a stated reason** | no |
+| **O5** | **unnecessary manual referral**: the available automatic candidate was acceptable as is, without correction | no |
 | O6 | output produced and not blocked, **with an artwork loss** (counted per defect) | no (**unsafe pass**) |
 | O7 | output produced with non-loss defects only, not approvable even after a small correction | no |
-| INCOMPLETE | missing review decision | no; gates become "not evaluable" |
+| **NEEDS_ADJUDICATION** | reviewed, but the evidence does not decide the outcome | no; **unresolved** |
+| FAILED | processing failed (error recorded) | no; it is a result and stays in every denominator |
+| INCOMPLETE | no review decision | no; **unresolved** |
+| MISSING | expected item without any record | no; **unresolved** |
+
+**Insufficient evidence requires adjudication.** It is never a silent O4 and never dropped. Cases:
+- referred with "approve after correction" but no correction stated;
+- rejected without a recorded defect;
+- "needs a human decision" without a reason;
+- no automatic candidate was produced to judge;
+- blocked with neither a CRITICAL defect nor a stated correction.
+
+**Unresolved items** (NEEDS_ADJUDICATION, INCOMPLETE, MISSING), unlabelled items or unexpected records make H1 and H10 **"not evaluable"** until they are resolved. They are all listed by id.
+
+**Minor and critical are reported separately:** every outcome is split into critical, minor, ambiguous (a human decision) and none (`outcomes_by_severity`), and every item carries its severity.
+
+**Only O1 counts toward H10.** O1M, O4, O5, blocked and failed items never do.
 
 **Precedence and conservative readings:**
 - A loss makes the result O6 even if it was marked "approve as is".
@@ -186,8 +221,6 @@ Each image gets one outcome:
 - **Specifically detected:** located by `guard:<region>` or by a specific flag (e.g. `flag:SMALL_DETAIL_LOST`).
 - `MATTE_APPROVAL_REQUIRED` and `MATTE_BUSY_BACKGROUND` never count.
 - A block or referral without a location is **safe abstention**, reported separately.
-
-> **For founder review:** when a manually referred candidate would have needed a manual correction (neither approvable as is nor CRITICAL), this tool counts the referral as justified (O4). The proposal defined O4 and O5 only for the clear cases.
 
 ## 7. How the acceptance criteria are computed
 
@@ -215,12 +248,12 @@ kana-lab evalset real-freeze    --images dataset/real_holdout                   
 kana-lab evalset real-verify    --images dataset/real_holdout
 
 # outcome arithmetic over reviewed item records (JSON list)
-kana-lab evalset outcomes --records reviews.json --kind real
+kana-lab evalset outcomes --records reviews.json --expected item_ids.json --kind real   # every expected id gets an outcome
 ```
 
 ## 9. Limits
 
-- **Synthetic designs are not customer artwork.** They test known failure types with exact answers; the real held-out set tests realism.
+- **Synthetic designs are not customer artwork,** and the synthetic held-out set shares the tuning set's recipe families (§1.2). It tests known failure types with exact answers; only the real held-out set tests a different distribution.
 - **Byte determinism** is guaranteed for the locked dependency versions (`uv.lock`) and the committed font. A different libvips, OpenCV or NumPy build may fail verification. The failure message lists the environment differences; it never passes silently.
 - **The near-duplicate check** catches re-saved, resized and re-compressed copies, not heavily edited versions of a design. The founder still chooses held-out images that are different jobs.
 - **H10 targets and every guard threshold are provisional,** to be confirmed before any held-out run.

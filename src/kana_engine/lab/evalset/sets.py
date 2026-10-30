@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Literal
@@ -119,7 +121,9 @@ def _png(arr: np.ndarray, path: Path) -> None:
 
 
 def _read(path: Path) -> np.ndarray:
-    im = pyvips.Image.new_from_file(str(path))
+    # decode from the bytes on disk: libvips caches by file name, so a file changed during this process could
+    # otherwise be served from the cache and pass verification
+    im = pyvips.Image.new_from_buffer(path.read_bytes(), "")
     dt = {"uchar": np.uint8, "ushort": np.uint16}[im.format]
     a = np.ndarray(buffer=im.write_to_memory(), dtype=dt, shape=(im.height, im.width, im.bands))
     return a[..., 0].copy() if im.bands == 1 else a.copy()
@@ -309,6 +313,9 @@ def verify(set_id: str, root: Path = DEFAULT_ROOT) -> list[str]:
     return out
 
 
+ACCESS_LOG = "ACCESS_LOG.jsonl"
+
+
 @dataclass
 class OpenedSet:
     set_id: str
@@ -316,6 +323,7 @@ class OpenedSet:
     root: Path
     items: list[dict]  # meta.json of every item
     suite: list[dict]  # suite.json rows
+    prior_evaluations: int = 0  # earlier evaluation opens of a held-out set (re-runs must be reported)
 
     def path(self, item_id: str, key: str) -> Path:
         meta = next(m for m in self.items if m["item_id"] == item_id)
@@ -337,7 +345,24 @@ def open_set(set_id: str, purpose: Purpose, root: Path = DEFAULT_ROOT) -> Opened
         raise ValueError(f"{set_id} fails its lock:\n  " + "\n  ".join(problems[:20]))
     base = Path(root) / set_id
     metas = [json.loads((base / "items" / i / "meta.json").read_text()) for i, *_ in item_plan(spec)]
-    return OpenedSet(set_id, spec.role, base, metas, json.loads((base / "suite.json").read_text()))
+    prior = 0
+    if spec.role == "holdout":  # every evaluation use of a held-out set is logged, so re-runs are visible
+        from kana_engine.lab.evalset.record import git_state
+
+        log = base / ACCESS_LOG
+        prior = len(log.read_text().splitlines()) if log.is_file() else 0
+        commit, dirty = git_state()
+        entry = {
+            "utc": datetime.now(UTC).isoformat(timespec="seconds"),
+            "purpose": purpose,
+            "git_commit": commit,
+            "git_dirty": dirty,
+            "argv": sys.argv,
+        }
+        with log.open("a") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    suite_rows = json.loads((base / "suite.json").read_text())
+    return OpenedSet(set_id, spec.role, base, metas, suite_rows, prior)
 
 
 def lock_info(set_id: str) -> dict:

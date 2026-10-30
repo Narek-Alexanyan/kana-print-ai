@@ -35,6 +35,9 @@ BLOCKED_SUFFIXES = {
     ".p12",
 }
 BLOCKED_DIRS = ("dataset/", "models/", "runs/", "secrets/")
+# generated review/evaluation artifacts: they can describe customer jobs and belong next to the run
+BLOCKED_NAMES = {"review.html", "report.html", "provenance.json", "evalset.lock.json", "suite.json", "ACCESS_LOG.jsonl"}
+BLOCKED_NAME_PATTERNS = (re.compile(r"^verdicts-.*\.json$"), re.compile(r"^summary.*\.md$"))
 ALLOWED = {"dataset/README.md"}
 ALLOWED_PREFIXES = ("tests/fixtures/",)  # small synthetic fixtures only
 LARGE_OK = {"uv.lock"}
@@ -52,6 +55,8 @@ def problems(paths: list[str], root: Path) -> list[str]:
         name = Path(p).name
         if p.startswith(BLOCKED_DIRS):
             out.append(f"{p}: local-only folder")
+        elif name in BLOCKED_NAMES or any(r.match(name) for r in BLOCKED_NAME_PATTERNS):
+            out.append(f"{p}: generated review/evaluation artifact")
         elif Path(p).suffix.lower() in BLOCKED_SUFFIXES and not p.startswith(ALLOWED_PREFIXES):
             out.append(f"{p}: image/print/weights/key file type")
         elif name == ".env" or (name.startswith(".env.") and name != ".env.example"):

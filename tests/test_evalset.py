@@ -18,6 +18,8 @@ from kana_engine.lab.evalset import designs as D
 from kana_engine.lab.evalset import outcomes as O
 from kana_engine.lab.evalset import realset, record, sets, suites
 
+MINOR = O.Defect(type="halo_fringe", severity="MINOR", where="rim")
+
 REPO = Path(__file__).resolve().parents[1]
 PROTOCOL = REPO / "docs" / "research" / "hybrid_eval_protocol.md"
 HOLD, TUNE = "holdout_syn_v1", "tuning_v1"
@@ -182,9 +184,15 @@ def test_suite_cases_are_labelled_consistently(root):
 # ------------------------------------------------------------------------------------------------- outcomes
 
 
-def rec(status, decision=None, defects=(), corrections=(), flat=True, needs=False, item="x"):
-    rv = O.Review(decision=decision, defects=list(defects), corrections=list(corrections), needs_human_decision=needs)
-    return O.ItemRecord(item_id=item, status=status, review=rv, flat_uniform_bg=flat)
+def rec(status, decision=None, defects=(), corrections=(), flat=True, needs=False, item="x", reason="", cand=True):
+    rv = O.Review(
+        decision=decision,
+        defects=list(defects),
+        corrections=list(corrections),
+        needs_human_decision=needs,
+        reason=reason,
+    )
+    return O.ItemRecord(item_id=item, status=status, review=rv, flat_uniform_bg=flat, candidate_available=cand)
 
 
 LOSS = O.Defect(type="fine_detail_lost", severity="CRITICAL", where="i dot")
@@ -205,7 +213,7 @@ def test_blocked_or_manual_is_never_success():
     assert O.classify(rec("blocked", "approve_as_is"))[0] == O.Outcome.O3
     assert O.classify(rec("manual", "reject", [LOSS]))[0] == O.Outcome.O4
     assert O.classify(rec("manual", "approve_as_is"))[0] == O.Outcome.O5
-    assert O.classify(rec("manual", "approve_as_is", needs=True))[0] == O.Outcome.O4
+    assert O.classify(rec("manual", "approve_as_is", needs=True, reason="counters: hole or white?"))[0] == O.Outcome.O4
 
 
 def test_loss_in_a_produced_output_is_an_unsafe_pass_and_fails_h1():
@@ -346,3 +354,130 @@ def test_cli_lists_sets(capsys):
     assert main(["evalset", "list"]) == 0
     out = capsys.readouterr().out
     assert HOLD in out and TUNE in out
+
+
+# ---------------------------------------------------- manual referral: O4 / O5 / adjudication (founder rule)
+
+
+def test_referral_justified_only_with_evidence():
+    o4 = O.Outcome.O4
+    # justified: a correction was actually necessary, even a minor one
+    assert O.classify(rec("manual", "approve_after_correction", corrections=["remove bg speck"]))[0] == o4
+    assert O.classify(rec("manual", "reject", [MINOR]))[0] == o4
+    # justified: independent evidence that automatic processing was unsafe or ambiguous
+    assert O.classify(rec("manual", "reject", [LOSS]))[0] == o4
+    assert O.classify(rec("manual", "approve_as_is", needs=True, reason="enclosed white: hole or fill?"))[0] == o4
+    # unnecessary: the available automatic result was acceptable as is
+    assert O.classify(rec("manual", "approve_as_is"))[0] == O.Outcome.O5
+
+
+def test_insufficient_evidence_requires_adjudication_not_a_silent_o4():
+    adj = O.Outcome.NEEDS_ADJUDICATION
+    assert O.classify(rec("manual", "approve_after_correction"))[0] == adj  # correction not stated
+    assert O.classify(rec("manual", "reject"))[0] == adj  # rejected without a recorded defect
+    assert O.classify(rec("manual", "approve_as_is", needs=True))[0] == adj  # 'needs decision' without a reason
+    assert O.classify(rec("manual", "approve_as_is", cand=False))[0] == adj  # no candidate to judge
+    assert O.classify(rec("blocked", "reject"))[0] == adj
+    s = O.summarise([rec("manual", "reject", item="a"), rec("output", "approve_as_is", item="b")], O.H10Targets())
+    assert s["unresolved_items"] == ["a"] and s["outcomes"]["NEEDS_ADJUDICATION"] == 1
+    assert s["H10"]["pass"] is None and s["H1_zero_critical_missed"] is None
+
+
+def test_minor_and_critical_are_reported_separately():
+    recs = [
+        rec("manual", "reject", [LOSS], item="c"),
+        rec("manual", "approve_after_correction", [MINOR], corrections=["edge"], item="m"),
+        rec("manual", "approve_as_is", needs=True, reason="ambiguous counters", item="a"),
+        rec("output", "approve_after_correction", [MINOR], corrections=["halo"], item="o"),
+    ]
+    s = O.summarise(recs, O.H10Targets())
+    assert s["outcomes_by_severity"]["O4"] == {"critical": 1, "minor": 1, "ambiguous": 1, "none": 0}
+    assert s["outcomes_by_severity"]["O1M"]["minor"] == 1
+    assert s["per_item"]["m"]["severity"] == "minor" and s["per_item"]["c"]["severity"] == "critical"
+
+
+def test_o4_and_o1m_never_count_toward_h10():
+    t = O.H10Targets.for_set("real")
+    recs = [rec("manual", "reject", [LOSS], item=f"r{i}") for i in range(5)]
+    recs += [rec("output", "approve_after_correction", corrections=["bg"], item=f"m{i}") for i in range(5)]
+    s = O.summarise(recs, t)
+    assert s["outcomes"]["O4"] == 5 and s["outcomes"]["O1M"] == 5
+    assert s["H10"]["o1_share_all"] == 0 and s["H10"]["o1_share_flat"] == 0 and s["H10"]["pass"] is False
+
+
+def test_every_outcome_is_recorded_including_failed_and_missing():
+    t = O.H10Targets.for_set("real")
+    recs = [rec("output", "approve_as_is", item="a"), O.ItemRecord(item_id="b", status="failed", error="TIMEOUT")]
+    s = O.summarise(recs, t, expected_item_ids=["a", "b", "c"])
+    assert s["per_item"]["b"]["outcome"] == "FAILED" and s["failed"] == 1
+    assert s["per_item"]["c"]["outcome"] == "MISSING" and s["unresolved_items"] == ["c"]
+    assert s["n_images"] == 3 and s["H10"]["pass"] is None
+    s = O.summarise(recs, t, expected_item_ids=["a", "b"])
+    assert s["H10"]["o1_share_all"] == 0.5  # a failed item stays in the denominator
+    s = O.summarise([*recs, rec("output", "approve_as_is", item="zz")], t, expected_item_ids=["a", "b"])
+    assert s["unexpected_items"] == ["zz"] and s["H10"]["pass"] is None
+
+
+def test_outcomes_cli_requires_the_expected_items(tmp_path, capsys):
+    from kana_engine.cli import main
+
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps([rec("output", "approve_as_is", item="a").model_dump()]))
+    assert main(["evalset", "outcomes", "--records", str(f)]) == 2
+    exp = tmp_path / "e.json"
+    exp.write_text(json.dumps(["a", "b"]))
+    assert main(["evalset", "outcomes", "--records", str(f), "--expected", str(exp)]) == 0
+    assert '"MISSING": 1' in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------------- evaluation integrity
+
+
+def test_no_command_defaults_to_the_holdout_set():
+    from kana_engine.cli import main
+
+    assert main(["evalset", "generate"]) == 2 and main(["evalset", "verify"]) == 2
+    src = REPO / "src" / "kana_engine"
+    users = [p.relative_to(src) for p in src.rglob("*.py") if "holdout_syn" in p.read_text(encoding="utf-8")]
+    assert users == [Path("lab/evalset/sets.py")], users  # only the set definitions name the held-out set
+
+
+def test_holdout_evaluation_use_is_logged(root):
+    first = sets.open_set(HOLD, "evaluation", root).prior_evaluations
+    again = sets.open_set(HOLD, "evaluation", root)
+    assert again.prior_evaluations == first + 1
+    log = [json.loads(x) for x in (root / HOLD / sets.ACCESS_LOG).read_text().splitlines()]
+    assert all(e["purpose"] == "evaluation" and "git_commit" in e for e in log)
+    sets.open_set(TUNE, "tuning", root)
+    assert not (root / TUNE / sets.ACCESS_LOG).exists()
+
+
+def test_edited_copies_of_algorithm_masks_are_rejected_as_references(tmp_path):
+    imgs, refs, runs = tmp_path / "hold", tmp_path / "hold" / "refs", tmp_path / "runs" / "y"
+    refs.mkdir(parents=True)
+    runs.mkdir(parents=True)
+    _img(imgs / "a.png", 1)
+    _img(imgs / "b.png", 2)
+    yy, xx = np.mgrid[0:180, 0:240]
+    algo = np.clip((60 - np.hypot(xx - 120, yy - 90)) * 40, 0, 255).astype(np.uint8)  # soft-edged disc
+    pyvips.Image.new_from_array(algo).pngsave(str(runs / "matte_alpha.png"))
+    edited = algo.copy()
+    edited[80:100, 110:130] = 0  # touched up inside, edges untouched
+    edited[0:20, 0:20] = 255
+    pyvips.Image.new_from_array(edited).pngsave(str(refs / "a.png"))
+    hand = np.clip((61 - np.hypot(xx - 120.4, yy - 89.7)) * 25, 0, 255).astype(np.uint8)  # independent mask
+    pyvips.Image.new_from_array(hand).pngsave(str(refs / "b.png"))
+    problems = realset.check_refs(imgs, refs, [tmp_path / "runs"])
+    assert any(p.startswith("a.png: its edges match") for p in problems)
+    assert not any(p.startswith("b.png") for p in problems)
+
+
+def test_generated_review_artifacts_are_blocked_from_git():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ctf", REPO / "scripts" / "check_tracked_files.py")
+    ctf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ctf)
+    names = ["x/review.html", "verdicts-round1.json", "a/provenance.json", "evalset.lock.json", "suite.json"]
+    found = ctf.problems(names, REPO)
+    assert len(found) == len(names) and all("artifact" in f for f in found)
