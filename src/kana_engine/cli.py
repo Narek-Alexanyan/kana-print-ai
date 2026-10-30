@@ -126,6 +126,57 @@ def _cmd_schema(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_evalset(a: argparse.Namespace) -> int:
+    """Evaluation sets for the hybrid architecture (T-408). Never touches the processing pipeline."""
+    from kana_engine.lab.evalset import outcomes, realset, sets
+
+    root = Path(a.root)
+    if a.action == "list":
+        for sid, spec in sets.SETS.items():
+            info = sets.lock_info(sid) if (sets.LOCK_DIR / f"{sid}.json").exists() else {"content_sha256": "(no lock)"}
+            print(f"{sid:16} role={spec.role:8} items={len(sets.item_plan(spec)):3} lock={info['content_sha256']}")
+        return 0
+    if a.action == "generate":
+        out = sets.generate(a.set, root)
+        print(f"generated {out}; matches the committed lock {sets.lock_info(a.set)['content_sha256'][:16]}")
+        return 0
+    if a.action == "verify":
+        problems = sets.verify(a.set, root)
+        for p in problems:
+            print(p, file=sys.stderr)
+        print(f"{a.set}: " + ("OK, identical to the committed lock" if not problems else f"{len(problems)} problems"))
+        return 0 if not problems else 1
+    if a.action in ("real-freeze", "real-verify", "check-disjoint", "check-refs"):
+        if not a.images:
+            raise ValueError(f"{a.action} needs --images DIR")
+        images = Path(a.images)
+        refs = Path(a.refs) if a.refs else images / "refs"
+        if a.action == "real-freeze":
+            lock = realset.freeze(images, a.role, refs=refs if refs.is_dir() else None)
+            print(f"wrote {lock} (images were only read)")
+            return 0
+        if a.action == "real-verify":
+            problems = realset.verify(images, refs=refs)
+        elif a.action == "check-disjoint":
+            if not a.against:
+                raise ValueError("check-disjoint needs --against (folder, lock or provenance.json; repeatable)")
+            problems = realset.check_disjoint(images, [Path(x) for x in a.against])
+        else:
+            problems = realset.check_refs(images, refs, [Path(x) for x in a.against or []])
+        for p in problems:
+            print(p, file=sys.stderr)
+        print(f"{a.action}: " + ("OK" if not problems else f"{len(problems)} problems"))
+        return 0 if not problems else 1
+    if a.action == "outcomes":
+        if not a.records:
+            raise ValueError("outcomes needs --records FILE (JSON list of item records)")
+        recs = [outcomes.ItemRecord.model_validate(r) for r in json.loads(Path(a.records).read_text())]
+        summary = outcomes.summarise(recs, outcomes.H10Targets.for_set(a.kind))
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+        return 0
+    return 2
+
+
 def _cmd_tiff(a: argparse.Namespace) -> int:
     from kana_engine.tiff.compare import compare
     from kana_engine.tiff.inspect import inspect
@@ -291,6 +342,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
     t.add_argument("--spot-name", default="W1")
     t.set_defaults(fn=_cmd_tiff)
+
+    e = sub.add_parser("evalset", help="hybrid evaluation sets (T-408): synthetic sets, real-set locks, outcomes")
+    e.add_argument(
+        "action",
+        choices=[
+            "list",
+            "generate",
+            "verify",
+            "real-freeze",
+            "real-verify",
+            "check-disjoint",
+            "check-refs",
+            "outcomes",
+        ],
+    )
+    e.add_argument("--set", default="holdout_syn_v1", help="synthetic set id (see `evalset list`)")
+    e.add_argument("--root", default="dataset/eval", help="where synthetic sets are written (git-ignored)")
+    e.add_argument("--images", help="real-*: folder of private images (only read)")
+    e.add_argument("--refs", help="real-*: folder of manual reference masks (default <images>/refs)")
+    e.add_argument("--role", choices=["holdout_real", "diagnostic"], default="holdout_real")
+    e.add_argument("--against", action="append", help="check-disjoint/check-refs: other set or runs folder")
+    e.add_argument("--records", help="outcomes: JSON list of item records")
+    e.add_argument("--kind", choices=["real", "synthetic"], default="real", help="outcomes: which H10 targets")
+    e.set_defaults(fn=_cmd_evalset)
 
     s = sub.add_parser("schema", help="print the results.json JSON Schema")
     s.add_argument("--out")
