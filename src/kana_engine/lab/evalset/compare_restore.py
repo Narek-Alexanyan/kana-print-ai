@@ -104,6 +104,9 @@ def run(set_id: str, root: Path = RS.DEFAULT_ROOT, purpose: str = "tuning", rest
         row["baseline"] = {
             k: base[k] for k in ("iou", "colour_p95", "debris_clear", "smear_clear", "gap_clear") if k in base
         }
+        # reported (added after the first tuning run, not a target): losses the restoration causes beyond what a
+        # plain upscale of the same input already loses
+        row["lost_beyond_baseline"] = sorted(set(row["elements_lost"]) - set(base["elements_lost"]))
         rows.append(row)
     cfg = getattr(restore, "DEFAULT", None)
     return {

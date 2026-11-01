@@ -188,3 +188,13 @@
 - **Not wired** into P2 or production.
 - **Doc:** `docs/research/fidelity_guard.md`.
 - **Dependencies:** T-402.
+
+### T-414 — J3a: deterministic restoration of damaged flat artwork · [#41](https://github.com/Narek-Alexanyan/kana-print-ai/issues/41)
+- **Status:** EXPERIMENTAL, tuning done; held-out run awaits the founder. Own resources only (founder, 2026-11-01).
+- **Scope:**
+  - `kana_engine.restore`: palette from cluster modes with a flatness check; smear clearing in narrow gaps; per-colour edge rebuild at print resolution; rescue of thin features; debris removal with text-like protection; sub-pixel pinholes only;
+  - `kana-lab restore`;
+  - synthetic damaged-art sets `restore_tuning_v1` / `restore_holdout_v1` (`kana-lab restoreset`), locked before the method existed;
+  - targets R1–R8, pre-registered.
+- **Not wired** into P2 or production.
+- **Doc:** `docs/research/flat_restore.md`.
