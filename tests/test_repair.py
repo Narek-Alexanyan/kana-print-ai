@@ -170,3 +170,63 @@ def test_bad_png_generator_is_deterministic():
     two = pngsets.make_bad(D.make(recipe, seed, spec.vocab), defects, seed)
     assert np.array_equal(one.rgba, two.rgba) and np.array_equal(one.defects, two.defects)
     assert (one.defects & pngsets.HALO).any() and (one.defects & pngsets.FRAGMENT).any()
+
+
+def _logo_with_caption(px: int, scale: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    h = w = 400
+    disc = r.disc(h, w, 200, 170, 120)
+    img = np.zeros((h, w, 4), np.uint8)
+    img[..., :3] = RED
+    img[..., 3] = np.rint(disc * 255).astype(np.uint8)
+    cap = r.place(h, w, r.text("Երևան Studio i;", px), 60, 320)
+    a = img[..., 3] / 255.0
+    na = cap + a * (1 - cap)
+    col = (np.array([250, 250, 250]) * cap[..., None] + img[..., :3] * (a * (1 - cap))[..., None]) / np.maximum(
+        na, 1e-9
+    )[..., None]
+    out = np.dstack([np.rint(col), np.rint(na * 255 * scale)]).clip(0, 255).astype(np.uint8)
+    return out, cap > 0.5
+
+
+@pytest.mark.parametrize("px", [12, 14, 18])
+def test_white_caption_survives_partial_alpha(px):
+    """Regression (png_holdout_v1, item 16): thin white letters in a semi-transparent image were removed as
+    'faint fragments'."""
+    img, cap = _logo_with_caption(px, 0.6)
+    res = repair.repair(img)
+    assert not any(c["kind"] == repair.K_FRAGMENT for c in res.changes)
+    assert (res.rgba[..., 3][cap] > 0).all()
+
+
+@pytest.mark.parametrize("px", [12, 14, 18])
+def test_white_caption_survives_a_white_halo(px):
+    """Detached text in the old background colour (white caption under a logo cut from white) is not a fragment."""
+    img, cap = _logo_with_caption(px)
+    disc = r.disc(400, 400, 200, 170, 120)
+    inside = (disc >= 0.5).astype(np.uint8)
+    d = cv2.distanceTransform(1 - inside, cv2.DIST_L2, 5)
+    halo = np.clip(1 - d / 5, 0, 1) * (d > 0) * 0.8
+    res = repair.repair(_under(img, halo, WHITE, 1.0))
+    assert (res.rgba[..., 3][cap] >= 128).mean() > 0.98
+
+
+def test_generated_checkerboard_with_uneven_tiles_and_white_art():
+    """Real ChatGPT case (founder, 2026-11-01): a drawn board whose tiles vary from tile to tile, with blended
+    seams, behind WHITE artwork. No exact pattern fits; the board is removed by its grey levels."""
+    rng = np.random.default_rng(7)
+    h = w = 260
+    cell = 13
+    ty, tx = np.mgrid[0:h, 0:w] // cell
+    dark = rng.uniform(158, 170, (ty.max() + 1, tx.max() + 1))
+    light = rng.uniform(194, 212, (ty.max() + 1, tx.max() + 1))
+    board = np.where(((ty + tx) % 2).astype(bool), dark[ty, tx], light[ty, tx])
+    board = cv2.blur(board, (3, 3)) + rng.normal(0, 1.5, (h, w))
+    ring = np.clip(r.disc(h, w, 130, 130, 70) - r.disc(h, w, 130, 130, 62), 0, 1)
+    grey = board * (1 - ring) + 252 * ring
+    rgb = np.repeat(np.clip(np.rint(grey), 0, 255)[..., None], 3, axis=2).astype(np.uint8)
+    img = np.dstack([rgb, np.full((h, w), 255, np.uint8)])
+    res = repair.repair(img)
+    assert "J1_FAKE_TRANSPARENCY_GENERATED" in res.reasons
+    out, gt = res.rgba[..., 3] >= 128, ring >= 0.5
+    assert (out & gt).sum() / (out | gt).sum() > 0.95
+    assert (res.rgba[..., 3][ring < 0.02] == 0).mean() > 0.99

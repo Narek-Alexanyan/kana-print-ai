@@ -1,6 +1,10 @@
 # J1: repair of badly cut transparent PNGs (T-413)
 
-**Status: EXPERIMENTAL.** Issue #39 (task). The founder approved J1 as the first feature on 2026-11-01 (D3, issue #37). The configuration is `r1-provisional`. **Held-out evaluation has not been run.**
+**Status: EXPERIMENTAL.** Issue #39 (task). The founder approved J1 as the first feature on 2026-11-01 (D3, issue #37).
+
+**Configuration history**
+- `r1-provisional`: tuned on `png_tuning_v1`, then evaluated once on `png_holdout_v1` (§5b).
+- `r2-provisional` (current): fixes the safety defect that the held-out run exposed, and adds generated (AI-drawn) checkerboards after the first real case (§5c). **`r2` has not been evaluated on a held-out set:** `png_holdout_v1` is spent, so a new held-out set must be locked before `r2` can be judged.
 
 ## 1. Problem
 
@@ -113,6 +117,57 @@ kana-lab repair --in bad.png --out folder/      # output.png + repair.json (chan
 - **Photo with a textured old background (13):** B cannot be estimated, so the halo is not changed. This is a known limit, outside A3.
 - **Fully fixed:** 01, 02, 03, 04, 09, 10 (partial), 11, 14 and 16.
 
+## 5b. Held-out result (`png_holdout_v1`, `r1-provisional`, run once on 2026-11-01)
+
+The founder approved the run. Config sha256 `6f647b85…`; one access is logged, from commit 40b482a.
+
+**Same pattern as tuning**
+- **Pass: A1, A2, A4, A6, A7, A8.**
+- **Fail: A3 and A5,** on the same item types and for the same causes as in §5:
+  - fine text with a halo;
+  - fragments kept or attached to a glow;
+  - black on black;
+  - fringe colour on fully tinted thin strokes;
+  - 1-px lines in the checkerboard item.
+
+**Safety defect found**
+- In the white-on-white item (partial alpha), **19 white letters, marks and dots were removed.**
+- They are background-like elements, so under the pre-registered rule they are reported apart from A2, and A2 still passes. **But they are real artwork.**
+- **Cause:** the fragment path for images without a halo treated thin letters in a semi-transparent image as "faint pieces". Their own level is below the main artwork's because of anti-aliasing.
+- **The same defect could remove a white caption** under a logo cut from a white background.
+
+## 5c. Changes in `r2-provisional`
+
+**Safety fixes.** Each one comes with regression tests built on new synthetic cases. The held-out data was not used to tune them.
+
+1. **No fragment-only path when the main artwork is semi-transparent.** Without a halo, a piece is removed only if its own solid level is below 0.6.
+2. **Text-like pieces are protected.** A piece qualifies when it has another candidate piece of similar size close by (letters of a word), or lies close to such a letter (dots, diacritics, punctuation). These pieces are never removed or un-mixed. They are listed as one grouped decision.
+3. **Solid detached pieces in colour B keep every pixel,** anti-aliased edge included.
+
+**Cost on tuning.** Fragments that sit close together and are of similar size are now kept as text-like pieces:
+
+| Item | Fragments correct, r1 → r2 |
+|---|---|
+| 06 | 1.00 → 0.74 |
+| 09 | 1.00 → 0.73 |
+
+All other tuning numbers are unchanged. A1, A2, A4, A6, A7 and A8 still pass.
+
+**Generated checkerboards.** The first real case was the founder's ChatGPT PNG (local only, `dataset/real-png/`). It showed that the exact-pattern detection does not fit a board drawn by an image generator:
+- tiles vary between greys of about 158–212;
+- seams are blended;
+- the board is distorted;
+- the artwork is **white**.
+
+`detect_generated_checker` recognises such a board from the frame: neutral greys on the dark–light segment, with an alternating top row. The board is then every grey pixel below a luminance cut, placed in the emptiest band above the light tiles (226 on the real file). Artwork edges are un-mixed against the local tile colour.
+
+**On the real file:**
+- the board is removed entirely, including inside closed shapes;
+- the white ornament is intact on black, red and blue garments;
+- it took 0.67 s.
+
+`runs/j1-real/before_after.png` is git-ignored and local. **Limit:** artwork drawn in the tile greys cannot be told from the board.
+
 ## 6. Limits
 
 - **Fringe colour on strokes thinner than about 3 px** is not recovered when the whole stroke is tinted.
@@ -121,8 +176,10 @@ kana-lab repair --in bad.png --out folder/      # output.png + repair.json (chan
 - **Solid left-over pieces in colour B** are listed for the user, not removed.
 - **The synthetic defects are models.** Real chat-assistant PNGs must calibrate them; consented real cases are the next step.
 
+- **Generated checkerboards:** artwork in the board's grey range is removed with the board. A fully opaque design with alternating grey stripes along the frame could be mistaken for a board. J1 runs on opaque files only when no transparency exists.
+
 ## 7. Next steps (founder decisions)
 
-1. **Approve targets A1–A8**, or change them before the held-out run.
-2. **One held-out run** on `png_holdout_v1` with the frozen `r1-provisional` config. It is used once, and the result is reported as is.
-3. **Real cases.** The founder's ChatGPT PNG and other consented real files, local only.
+1. **More real cases.** Chat-assistant PNGs (consented, local only) are needed to calibrate the defect models. The first real case changed the design (§5c).
+2. **A new held-out set `png_holdout_v2`.** It would add generated-board items and text-like pieces in colour B, and must be locked before `r2` is run on it.
+3. **Approve targets A1–A8,** or revise them before `png_holdout_v2` is locked.

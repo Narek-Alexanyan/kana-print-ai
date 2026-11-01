@@ -45,7 +45,7 @@ _KIND = {1: K_CHECKER, 2: K_FRAGMENT, 3: K_HALO, 4: K_HARDEN}
 
 @dataclass(frozen=True)
 class RepairConfig:
-    version: str = "r1-provisional"
+    version: str = "r2-provisional"
     opaque: float = 0.98  # alpha at or above this counts as opaque
     # checkerboard
     checker_frame_px: int = 6
@@ -54,6 +54,9 @@ class RepairConfig:
     checker_cell_min: int = 4
     checker_cell_max: int = 64
     checker_local_share: float = 0.5  # both tile colours matched in at least this share nearby
+    gen_checker_neutral: float = 14.0  # generated board: frame pixels are greys (channel spread at most this)
+    gen_checker_min_step: float = 15.0  # ... with two tile levels at least this far apart
+    gen_checker_tol: float = 10.0  # ... and board pixels within this of the segment between the tile colours
     # old background colour
     bg_quant: int = 8
     bg_low_alpha: tuple[float, float] = (0.02, 0.9)
@@ -71,6 +74,7 @@ class RepairConfig:
     fragment_solid: float = 0.95
     fragment_tiny_px: int = 6
     fragment_min_count: int = 3
+    fragment_faint: float = 0.6  # without a halo, only pieces whose own solid level is below this
     # hardening
     interior_px: float = 3.0
     harden_below: float = 0.95  # interior level below this is treated as semi-transparent artwork
@@ -241,6 +245,86 @@ def _remove_checker(rgb: np.ndarray, chk: dict, cfg: RepairConfig) -> tuple[np.n
     return newc, a, cause
 
 
+def detect_generated_checker(rgb: np.ndarray, cfg: RepairConfig = DEFAULT) -> dict | None:
+    """A checkerboard drawn by an image generator: two grey tile colours that vary from tile to tile, with
+    blended seams and distortions, so no exact pattern fits. Detected from the frame: almost every frame pixel
+    is a neutral grey on the segment between a darker and a lighter tile colour, and the top row alternates."""
+    k = cfg.checker_frame_px
+    frame = np.concatenate(
+        [rgb[:k].reshape(-1, 3), rgb[-k:].reshape(-1, 3), rgb[:, :k].reshape(-1, 3), rgb[:, -k:].reshape(-1, 3)]
+    ).astype(np.float32)
+    if float(((frame.max(axis=1) - frame.min(axis=1)) <= cfg.gen_checker_neutral).mean()) < 0.95:
+        return None
+    lum = frame.mean(axis=1)
+    lo_v, hi_v = np.percentile(lum, 10), np.percentile(lum, 90)
+    if hi_v - lo_v < cfg.gen_checker_min_step:
+        return None
+    mid = (lo_v + hi_v) / 2
+    lo = np.median(frame[lum < mid], axis=0)
+    hi = np.median(frame[lum >= mid], axis=0)
+    t, perp = _segment(frame, lo, hi)
+    share = float(((perp <= cfg.gen_checker_tol) & (t >= -0.4) & (t <= 1.4)).mean())
+    row = rgb[0].astype(np.float32).mean(axis=1) >= mid
+    switches = int((row[1:] != row[:-1]).sum())
+    if share < 0.95 or switches < rgb.shape[1] / cfg.checker_cell_max:
+        return None
+    return {
+        "dark": [round(float(v)) for v in lo],
+        "light": [round(float(v)) for v in hi],
+        "frame_share": round(share, 4),
+        "top_row_switches": switches,
+        "kind": "generated",
+    }
+
+
+def _segment(c: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Position t along the segment lo->hi (0 at lo, 1 at hi) and the distance from its line."""
+    d = hi - lo
+    t = ((c - lo) * d).sum(axis=-1) / max(float((d * d).sum()), 1e-6)
+    perp = np.abs(c - (lo + t[..., None] * d)).max(axis=-1)
+    return t, perp
+
+
+def _remove_generated_checker(
+    rgb: np.ndarray, chk: dict, cfg: RepairConfig
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Board = grey pixels between the dark tile level and a cut placed in the emptiest luminance band above the
+    light tiles (generated boards have lighter and darker tiles than the frame shows). Artwork edges next to the
+    board are un-mixed against the local tile colour, so the anti-aliased edge is kept. Artwork whose colour lies
+    in the tile greys cannot be told from the board."""
+    c = rgb.astype(np.float32)
+    lo, hi = np.asarray(chk["dark"], np.float32), np.asarray(chk["light"], np.float32)
+    lum = c.mean(axis=-1)
+    grey = (c.max(axis=-1) - c.min(axis=-1)) <= cfg.gen_checker_neutral
+    lo_l, hi_l = float(lo.mean()), float(hi.mean())
+    hist, edges = np.histogram(lum[grey], bins=64, range=(0, 256))
+    sm = np.convolve(hist, np.ones(3) / 3, mode="same")
+    i0, i1 = int((hi_l + 6) // 4), int(min(250.0, hi_l + 60) // 4)
+    cut = float(edges[i0 + int(np.argmin(sm[i0:i1]))] + 2) if i1 > i0 else hi_l + 15
+    board = grey & (lum >= lo_l - 20) & (lum < cut)
+    n, lab_any, st, _ = cv2.connectedComponentsWithStats((~board).astype(np.uint8), connectivity=8)
+    lab = lab_any.astype(np.int32)
+    tiny = st[:, cv2.CC_STAT_AREA] <= cfg.fragment_tiny_px
+    tiny[0] = False
+    board |= tiny[lab]
+    art = ~board
+    near_art = cv2.dilate(art.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    clean_board = board & ~near_art  # tile colour sampled away from artwork edges
+    local, _ = _nearest_colour(c, clean_board)
+    f, has_f = _purest_colour(c, art & (_dist_to(board) > 1.0), local, 4, cfg.colour_reach_px)
+    edge = near_art & (_dist_to(art) <= 2.0) | (art & (_dist_to(board) <= 2.0))
+    ok = edge & has_f & (_maxdist(f, local) >= cfg.min_sep)
+    a = np.where(board, 0.0, 1.0).astype(np.float32)
+    m = _mix(c, f, local)
+    a[ok] = m[ok]
+    newc = np.where(ok[..., None], f, c)
+    cause = np.zeros(a.shape, np.uint8)
+    cause[a < 0.99] = 1
+    chk["cut_luminance"] = round(cut, 1)
+    del n
+    return newc, a, cause
+
+
 def _mix(c: np.ndarray, f: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Share m of F in c = m*F + (1-m)*B (least squares, clipped)."""
     fb = f - b
@@ -314,6 +398,44 @@ def estimate_old_background(c: np.ndarray, a: np.ndarray, cfg: RepairConfig = DE
     return None
 
 
+def _text_like(lab: np.ndarray, st: np.ndarray, ids: np.ndarray) -> set[int]:
+    """Candidate pieces that look like text, not left-over background: a piece with another candidate piece of
+    similar size close by (letters of one word, same colour group), and then any candidate close to such a
+    letter (dots, diacritics, punctuation). Left-over blobs are scattered, so they rarely qualify; a blob next to
+    a letter of another colour does not count."""
+    if len(ids) == 0:
+        return set()
+    pool = {int(i) for i in ids}
+    area = st[:, cv2.CC_STAT_AREA].astype(np.float64)
+    h, w = lab.shape
+
+    def neighbours(i: int, r: float) -> np.ndarray:
+        x, y, ww, hh = (int(v) for v in st[i, :4])
+        rr = int(np.ceil(r))
+        y0, y1, x0, x1 = max(0, y - rr), min(h, y + hh + rr), max(0, x - rr), min(w, x + ww + rr)
+        win = lab[y0:y1, x0:x1]
+        k = 2 * rr + 1
+        near = cv2.dilate((win == i).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        found = np.unique(win[near])
+        return found[(found != 0) & (found != i)]
+
+    protected: set[int] = set()
+    for i in ids:
+        r = max(3.0, 0.6 * float(st[i, cv2.CC_STAT_HEIGHT]))
+        nb = [int(j) for j in neighbours(int(i), r) if int(j) in pool]
+        if any(0.2 <= area[j] / max(area[i], 1.0) <= 5.0 for j in nb):
+            protected.add(int(i))
+    for i in ids:
+        if int(i) in protected:
+            continue
+        for j in protected:
+            r = max(3.0, 0.6 * float(st[j, cv2.CC_STAT_HEIGHT]))
+            if int(i) in set(neighbours(j, r).tolist()):
+                protected.add(int(i))
+                break
+    return protected
+
+
 def _fragment_colour(c: np.ndarray, a: np.ndarray, cfg: RepairConfig = DEFAULT) -> dict | None:
     """Without a halo: at least `fragment_min_count` faint detached pieces (each under 2% of the opaque area) in
     one colour that is rare in the large artwork components are taken as left-over background."""
@@ -328,10 +450,13 @@ def _fragment_colour(c: np.ndarray, a: np.ndarray, cfg: RepairConfig = DEFAULT) 
         return None
     lvl = _component_level(a, lab, n)
     big_level = float(np.median(lvl[big]))  # semi-transparent artwork: pieces are faint only relative to it
-    faint = lvl < min(cfg.fragment_solid, 0.85 * big_level)  # the piece's own solid level, not its mean (AA)
+    if big_level < cfg.fragment_solid:
+        return None  # semi-transparent main artwork: faint pieces cannot be told from thin artwork
+    faint = lvl < cfg.fragment_faint  # the piece's own solid level (thin text reaches near 1 at stroke centres)
     piece = ~big & faint & (area > cfg.fragment_tiny_px)
     piece[0] = False
     ids = np.nonzero(piece)[0]
+    ids = np.array([i for i in ids if int(i) not in _text_like(lab, st, ids)], np.int64)
     if len(ids) < cfg.fragment_min_count:
         return None
     col = (
@@ -364,8 +489,10 @@ def _remove_fragments(
     bgshare = bgsum / np.maximum(asum, 1e-6)
     lvl = _component_level(a, lab, n)
     frag = np.zeros(n, bool)
-    for i in range(1, n):
-        if has_art[i] or bgshare[i] < 0.8:
+    cand = np.array([i for i in range(1, n) if not has_art[i] and bgshare[i] >= 0.8], np.int64)
+    text = _text_like(lab, st, cand)
+    for i in cand:
+        if int(i) in text:
             continue
         if lvl[i] < cfg.fragment_solid or area[i] <= cfg.fragment_tiny_px:
             frag[i] = True
@@ -380,6 +507,19 @@ def _remove_fragments(
                     "question": "leftover background, or intended artwork in the background colour?",
                 }
             )
+    if text:
+        tm = np.isin(lab, list(text))
+        decisions.append(
+            {
+                "id": f"D{len(decisions) + 1}",
+                "kind": "background_coloured_text_like_pieces",
+                "bbox_px": _bbox(tm),
+                "area_px": int(tm.sum()),
+                "pieces": len(text),
+                "kept": True,
+                "question": "text in the background colour, or left-over background? (kept)",
+            }
+        )
     fm = frag[lab]
     out = a.copy()
     out[fm] = 0.0
@@ -396,7 +536,7 @@ def _unmix(
     B-coloured pixels away from any artwork colour are removed."""
     bgcol = _maxdist(c, b) <= cfg.bg_tol
     d0 = _dist_to(a <= 0.02)
-    n, lab, _ = _components(a)
+    n, lab, st = _components(a)
     rel_solid = a >= 0.85 * _component_level(a, lab, n)[lab]
     src = rel_solid & (a >= 0.3) & ~bgcol
     f, has_f = _purest_colour(c, src, np.broadcast_to(b, c.shape), 3, cfg.colour_reach_px)
@@ -407,8 +547,20 @@ def _unmix(
     m = _mix(c, f, np.broadcast_to(b, c.shape))
     resid = _maxdist(c, b + m[..., None] * (f - b))
     ok = cand & has_f & (sep >= cfg.min_sep) & (resid <= cfg.resid_frac * sep)
+    # solid pieces in colour B that stand apart from the main artwork (a white caption under a logo cut from
+    # white) keep all their pixels, anti-aliased edge included: they may be text, not left-over background
+    has_art = np.bincount(lab[rel_solid & (a >= 0.3) & ~bgcol], minlength=n) > 0
+    has_art[0] = False
+    comp_lvl = _component_level(a, lab, n)
+    apart = np.nonzero(~has_art)[0]
+    apart = apart[apart > 0]
+    keep = np.zeros(n, bool)
+    keep[apart[comp_lvl[apart] >= cfg.fragment_solid]] = True
+    keep[list(_text_like(lab, st, apart))] = True
+    protect = keep[lab]
+    ok &= ~protect
     a_new = np.where(ok & semi, a * m, a)
-    far_bg = semi & ~ok & bgcol & ~has_f
+    far_bg = semi & ~ok & bgcol & ~has_f & ~protect
     a_new[far_bg] = 0.0
     recolour = ok & (m > 0.02) & (semi | ~bgcol)  # a solid pixel in pure B colour may be artwork
     c_new = np.where(recolour[..., None], f, c)
@@ -503,7 +655,13 @@ def repair(rgba: np.ndarray, cfg: RepairConfig = DEFAULT) -> RepairResult:
 
     if a.min() >= cfg.opaque:
         chk = detect_checker(rgba[..., :3], cfg)
-        if chk is None:
+        gen = detect_generated_checker(rgba[..., :3], cfg) if chk is None else None
+        if chk is None and gen is not None:
+            c, a, cause = _remove_generated_checker(rgba[..., :3], gen, cfg)
+            metrics["checkerboard"] = gen
+            reasons.append("J1_FAKE_TRANSPARENCY_GENERATED")
+            notes.append("checkerboard drawn by an image generator: artwork in the tile greys cannot be separated")
+        elif chk is None:
             return RepairResult(
                 NOT_APPLICABLE,
                 ["J1_OPAQUE_NO_TRANSPARENCY"],
@@ -514,9 +672,10 @@ def repair(rgba: np.ndarray, cfg: RepairConfig = DEFAULT) -> RepairResult:
                 [NOTE_OPAQUE],
                 conf,
             )
-        c, a, cause = _remove_checker(rgba[..., :3], chk, cfg)
-        metrics["checkerboard"] = {k: v for k, v in chk.items() if not k.startswith("_")}
-        reasons.append("J1_FAKE_TRANSPARENCY")
+        else:
+            c, a, cause = _remove_checker(rgba[..., :3], chk, cfg)
+            metrics["checkerboard"] = {k: v for k, v in chk.items() if not k.startswith("_")}
+            reasons.append("J1_FAKE_TRANSPARENCY")
     else:
         bgc = estimate_old_background(c, a, cfg)
         metrics["old_background"] = bgc
