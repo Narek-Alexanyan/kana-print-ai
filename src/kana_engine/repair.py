@@ -58,7 +58,9 @@ class RepairConfig:
     bg_quant: int = 8
     bg_low_alpha: tuple[float, float] = (0.02, 0.9)
     bg_min_px: int = 150
-    bg_core_share_max: float = 0.01  # B must be rare among solid artwork pixels
+    bg_semi_share_min: float = 0.5  # B-coloured pixels at the artwork edge must be mostly below the solid level
+    bg_band_min_px: float = 1.5  # left-over background is at least this wide (a tinted 1-px edge is not)
+    bg_band_max_px: float = 10.0  # ... and at most this wide (a glow is wider)
     # fragments, halo, fringe
     bg_tol: float = 12.0  # colour within this max-channel distance of B is background-coloured
     core_alpha: float = 0.5
@@ -68,12 +70,14 @@ class RepairConfig:
     resid_frac: float = 0.35
     fragment_solid: float = 0.95
     fragment_tiny_px: int = 6
+    fragment_min_count: int = 3
     # hardening
     interior_px: float = 3.0
     harden_below: float = 0.95  # interior level below this is treated as semi-transparent artwork
     harden_min_level: float = 0.3
     soft_ramp_px: float = 4.0  # ramp longer than this = intentional soft content
     min_component_px: int = 20
+    global_level_spread: float = 0.12  # hardened components agreeing within this share one level
 
     def sha256(self) -> str:
         return hashlib.sha256(json.dumps(asdict(self), sort_keys=True).encode()).hexdigest()
@@ -122,6 +126,26 @@ def _nearest_colour(colour: np.ndarray, src: np.ndarray) -> tuple[np.ndarray, np
     lut = np.zeros((int(lab.max()) + 1, 3), np.float32)
     lut[lab[src]] = colour[src]
     return lut[lab], dist
+
+
+def _purest_colour(
+    colour: np.ndarray, src: np.ndarray, away: np.ndarray, steps: int, reach: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """For every pixel, the colour of the src pixel within `steps` px that differs most from `away` (the least
+    background-contaminated colour nearby: thin strokes are tinted all the way through, so the nearest pixel is
+    not enough). Pixels with no src within `steps` px fall back to the nearest src pixel within `reach` px.
+    Returns the colour and whether one was found. One max filter on a key packing score and colour (exact in
+    float64)."""
+    rgb8 = np.clip(np.rint(colour), 0, 255).astype(np.int64)
+    score = np.clip(np.rint(_maxdist(colour, away)), 0, 255).astype(np.int64) + 1
+    key = np.where(src, (score << 24) | (rgb8[..., 0] << 16) | (rgb8[..., 1] << 8) | rgb8[..., 2], 0)
+    k = 2 * steps + 1
+    mx = cv2.dilate(key.astype(np.float64), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).astype(np.int64)
+    found = mx > 0
+    best = np.stack([(mx >> 16) & 255, (mx >> 8) & 255, mx & 255], axis=-1).astype(np.float32)
+    near, dist = _nearest_colour(colour, src)
+    best = np.where(found[..., None], best, near)
+    return best, found | (dist <= reach)
 
 
 def _bbox(m: np.ndarray) -> list[int]:
@@ -201,11 +225,11 @@ def _remove_checker(rgb: np.ndarray, chk: dict, cfg: RepairConfig) -> tuple[np.n
     a = np.where(bg, 0.0, 1.0).astype(np.float32)
     # edge: un-mix against the local tile colour, with the nearest solid artwork colour as F
     dist_bg = _dist_to(bg)
-    core = ~bg & (dist_bg > 2.0)
-    f, dist_f = _nearest_colour(c, core)
-    band = ~bg & (dist_bg <= chk["cell"]) & ~core
+    src = ~bg & ~match
+    f, has_f = _purest_colour(c, src, pat, 3, cfg.colour_reach_px)
+    band = ~bg & (dist_bg <= chk["cell"])
     sep = _maxdist(f, pat)
-    ok = band & (sep >= cfg.min_sep) & (dist_f <= cfg.colour_reach_px)
+    ok = band & (sep >= cfg.min_sep) & has_f
     m = _mix(c, f, pat)
     a[ok] = m[ok]
     newc = c.copy()
@@ -225,33 +249,238 @@ def _mix(c: np.ndarray, f: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.clip(m, 0.0, 1.0)
 
 
+def _components(a: np.ndarray) -> tuple[int, np.ndarray, np.ndarray]:
+    n, lab_any, st, _ = cv2.connectedComponentsWithStats((a > 0.02).astype(np.uint8), connectivity=8)
+    return n, lab_any.astype(np.int32), st
+
+
+def _component_level(a: np.ndarray, lab: np.ndarray, n: int, q: float = 0.95) -> np.ndarray:
+    """Per component: the q-quantile of its alpha (its 'solid' level; below 1 for semi-transparent art)."""
+    sel = lab.ravel() > 0
+    lv, va = lab.ravel()[sel], a.ravel()[sel]
+    o = np.lexsort((va, lv))
+    lv, va = lv[o], va[o]
+    ids = np.arange(n)
+    start, end = np.searchsorted(lv, ids), np.searchsorted(lv, ids, side="right")
+    cnt = end - start
+    out = np.zeros(n, np.float32)
+    has = cnt > 0
+    out[has] = va[(start + np.floor(q * (cnt - 1)).astype(np.int64))[has]]
+    return out
+
+
 def estimate_old_background(c: np.ndarray, a: np.ndarray, cfg: RepairConfig = DEFAULT) -> dict | None:
-    """Colour of background left around the cut, from semi-transparent pixels whose colour is rare in the
-    solid artwork. None when there is no such evidence (a clean cut)."""
-    lo, hi = cfg.bg_low_alpha
-    low = (a > lo) & (a < hi)
-    core = a >= cfg.core_alpha
-    if int(low.sum()) < cfg.bg_min_px:
+    """Colour B of background left around the cut, or None (a clean cut: nothing is removed).
+
+    Evidence: the outermost pixels of real artwork components (which also hold solid pixels of another colour)
+    are mostly one colour B, below the component's own solid level, and B-coloured pixels form a band at least
+    `bg_band_min_px` wide (left-over background has width; a tinted anti-aliased edge does not). Near the edge,
+    B-coloured pixels must be mostly below the solid level (an intended outline in colour B is solid)."""
+    trans = a <= 0.02
+    d0 = _dist_to(trans)
+    n, lab, _ = _components(a)
+    lvl = _component_level(a, lab, n)[lab]
+    rel_solid = (a >= 0.85 * lvl) & (a > 0.02)
+    ring = (a > 0.02) & (d0 <= 1.5) & ~rel_solid
+    if int(ring.sum()) < cfg.bg_min_px:
         return None
-    qz = cfg.bg_quant
-    qc = (c // qz).astype(np.int32)
+    qc = (c // cfg.bg_quant).astype(np.int32)
     key = qc[..., 0] * 65536 + qc[..., 1] * 256 + qc[..., 2]
-    lk, lcount = np.unique(key[low], return_counts=True)
-    ck, ccount = np.unique(key[core], return_counts=True)
-    core_share = dict(zip(ck.tolist(), (ccount / max(int(core.sum()), 1)).tolist(), strict=True))
-    for i in np.argsort(lcount)[::-1]:
-        if lcount[i] < cfg.bg_min_px:
+    rk, rcount = np.unique(key[ring], return_counts=True)
+    for i in np.argsort(rcount)[::-1][:6]:
+        if rcount[i] < cfg.bg_min_px:
             break
-        k = int(lk[i])
-        if core_share.get(k, 0.0) <= cfg.bg_core_share_max:
-            sel = low & (key == k)
-            b = np.median(c[sel], axis=0)
+        b = np.median(c[ring & (key == rk[i])], axis=0)
+        near_b = _maxdist(c, b) <= cfg.bg_tol
+        art_px = rel_solid & ~near_b & (a >= 0.3)
+        art_comp = np.bincount(lab[art_px], minlength=n) > 0
+        art_comp[0] = False
+        ring_art = ring & art_comp[lab]
+        evidence = ring_art & near_b
+        if int(evidence.sum()) < cfg.bg_min_px or evidence.sum() < 0.4 * ring_art.sum():
+            continue
+        width = float(np.median(_dist_to(art_px)[evidence]))
+        if width < cfg.bg_band_min_px or width > cfg.bg_band_max_px:
+            continue  # too thin: a tinted edge; too wide: a glow or shadow, which may be intended
+        band = near_b & (d0 <= cfg.edge_reach_px) & (a > 0.02) & art_comp[lab]
+        semi_share = float((band & ~rel_solid).sum()) / max(int(band.sum()), 1)
+        if semi_share >= cfg.bg_semi_share_min:
             return {
                 "rgb": [round(float(v)) for v in b],
-                "evidence_px": int(lcount[i]),
-                "core_share": round(core_share.get(k, 0.0), 5),
+                "evidence_px": int(evidence.sum()),
+                "band_px": round(width, 2),
+                "semi_share": round(semi_share, 4),
             }
     return None
+
+
+def _fragment_colour(c: np.ndarray, a: np.ndarray, cfg: RepairConfig = DEFAULT) -> dict | None:
+    """Without a halo: at least `fragment_min_count` faint detached pieces (each under 2% of the opaque area) in
+    one colour that is rare in the large artwork components are taken as left-over background."""
+    n, lab, st = _components(a)
+    if n <= 2:
+        return None
+    area = st[:, cv2.CC_STAT_AREA].astype(np.float64)
+    asum = np.bincount(lab.ravel(), weights=a.ravel(), minlength=n)
+    big = area >= 0.02 * float(area[1:].sum())
+    big[0] = False
+    if not big.any():
+        return None
+    lvl = _component_level(a, lab, n)
+    big_level = float(np.median(lvl[big]))  # semi-transparent artwork: pieces are faint only relative to it
+    faint = lvl < min(cfg.fragment_solid, 0.85 * big_level)  # the piece's own solid level, not its mean (AA)
+    piece = ~big & faint & (area > cfg.fragment_tiny_px)
+    piece[0] = False
+    ids = np.nonzero(piece)[0]
+    if len(ids) < cfg.fragment_min_count:
+        return None
+    col = (
+        np.stack([np.bincount(lab.ravel(), weights=(a * c[..., k]).ravel(), minlength=n) for k in range(3)], axis=1)
+        / np.maximum(asum, 1e-6)[:, None]
+    )
+    med = np.median(col[ids], axis=0)
+    agree = ids[np.abs(col[ids] - med).max(axis=1) <= cfg.bg_tol]
+    if len(agree) < cfg.fragment_min_count:
+        return None
+    in_big = big[lab] & (a >= 0.5)
+    share = float((in_big & (_maxdist(c, med) <= cfg.bg_tol)).sum()) / max(int(in_big.sum()), 1)
+    if share > 0.02:
+        return None
+    return {"rgb": [round(float(v)) for v in med], "pieces": len(agree), "share_in_artwork": round(share, 4)}
+
+
+def _remove_fragments(
+    c: np.ndarray, a: np.ndarray, b: np.ndarray, cfg: RepairConfig, cause: np.ndarray, decisions: list[dict]
+) -> np.ndarray:
+    """Detached pieces in B's colour without solid artwork: removed when faint or tiny, else listed."""
+    bgcol = _maxdist(c, b) <= cfg.bg_tol
+    n, lab, st = _components(a)
+    lvl = _component_level(a, lab, n)
+    art = (a >= 0.85 * lvl[lab]) & (a >= 0.3) & ~bgcol
+    has_art = np.bincount(lab[art], minlength=n) > 0
+    asum = np.bincount(lab.ravel(), weights=a.ravel(), minlength=n)
+    bgsum = np.bincount(lab.ravel(), weights=(a * bgcol).ravel(), minlength=n)
+    area = st[:, cv2.CC_STAT_AREA]
+    bgshare = bgsum / np.maximum(asum, 1e-6)
+    lvl = _component_level(a, lab, n)
+    frag = np.zeros(n, bool)
+    for i in range(1, n):
+        if has_art[i] or bgshare[i] < 0.8:
+            continue
+        if lvl[i] < cfg.fragment_solid or area[i] <= cfg.fragment_tiny_px:
+            frag[i] = True
+        else:
+            decisions.append(
+                {
+                    "id": f"D{len(decisions) + 1}",
+                    "kind": "solid_background_coloured_piece",
+                    "bbox_px": _bbox(lab == i),
+                    "area_px": int(area[i]),
+                    "kept": True,
+                    "question": "leftover background, or intended artwork in the background colour?",
+                }
+            )
+    fm = frag[lab]
+    out = a.copy()
+    out[fm] = 0.0
+    cause[fm] = 2
+    return out
+
+
+def _unmix(
+    c: np.ndarray, a: np.ndarray, b: np.ndarray, cfg: RepairConfig, cause: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Halo and fringe. Each pixel near the transparent area is split between the nearest solid artwork colour
+    F and B. A pixel below opaque loses B's share of its alpha, and its colour becomes F. Opaque pixels on the
+    outermost 2 px are only recoloured, and opaque pixels deeper inside are never changed. Semi-transparent
+    B-coloured pixels away from any artwork colour are removed."""
+    bgcol = _maxdist(c, b) <= cfg.bg_tol
+    d0 = _dist_to(a <= 0.02)
+    n, lab, _ = _components(a)
+    rel_solid = a >= 0.85 * _component_level(a, lab, n)[lab]
+    src = rel_solid & (a >= 0.3) & ~bgcol
+    f, has_f = _purest_colour(c, src, np.broadcast_to(b, c.shape), 3, cfg.colour_reach_px)
+    semi = (a > 0.02) & (a < cfg.opaque) & ((d0 <= cfg.edge_reach_px) | bgcol)
+    solid_edge = (a >= cfg.opaque) & (d0 <= 2.0)
+    cand = semi | solid_edge
+    sep = _maxdist(f, b)
+    m = _mix(c, f, np.broadcast_to(b, c.shape))
+    resid = _maxdist(c, b + m[..., None] * (f - b))
+    ok = cand & has_f & (sep >= cfg.min_sep) & (resid <= cfg.resid_frac * sep)
+    a_new = np.where(ok & semi, a * m, a)
+    far_bg = semi & ~ok & bgcol & ~has_f
+    a_new[far_bg] = 0.0
+    recolour = ok & (m > 0.02) & (semi | ~bgcol)  # a solid pixel in pure B colour may be artwork
+    c_new = np.where(recolour[..., None], f, c)
+    ch = (np.abs(a_new - a) > 0.02) | (np.abs(c_new - c).max(axis=-1) > 2)
+    cause[ch & (cause == 0)] = 3
+    return c_new, a_new
+
+
+def _harden(a: np.ndarray, cfg: RepairConfig, cause: np.ndarray, decisions: list[dict]) -> np.ndarray:
+    """Semi-transparent artwork with a hard edge is scaled back to full opacity (anti-aliasing kept); soft
+    content (long ramp: glow, shadow, feathering) is kept and listed. When at least 3 components share one level,
+    small components without an interior (fine text) are scaled by that level too."""
+    d0 = _dist_to(a <= 0.02)
+    n, lab, st = _components(a)
+    peak95 = _component_level(a, lab, n)
+    level = np.ones(n, np.float32)
+    harden = np.zeros(n, bool)
+    peaks = np.full(n, np.nan, np.float32)
+    soft = np.zeros(n, bool)
+    for i in range(1, n):
+        if st[i, cv2.CC_STAT_AREA] < cfg.min_component_px:
+            continue
+        x, y, ww, hh = (int(v) for v in st[i, :4])
+        sl = (slice(y, y + hh), slice(x, x + ww))
+        comp = lab[sl] == i
+        ai, di = a[sl][comp], d0[sl][comp]
+        reach = min(cfg.interior_px, 0.6 * float(di.max()))  # thin strokes: their own thickest part
+        if reach < 1.0:
+            continue
+        interior = di >= reach
+        if interior.sum() < 4:
+            continue
+        lv = float(np.percentile(ai[interior], 10))
+        peak = float(np.percentile(ai[interior], 90))
+        peaks[i] = peak
+        if peak >= cfg.harden_below or lv < cfg.harden_min_level:
+            continue
+        ramp = (ai > 0.05) & (ai < 0.8 * lv)
+        ramp_w = float(np.percentile(di[ramp], 90)) if ramp.any() else 0.0
+        if ramp_w > cfg.soft_ramp_px or (peak - lv) > 0.25:
+            soft[i] = True
+            decisions.append(
+                {
+                    "id": f"D{len(decisions) + 1}",
+                    "kind": "soft_semi_transparent_content",
+                    "bbox_px": [x, y, ww, hh],
+                    "area_px": int(comp.sum()),
+                    "kept": True,
+                    "level": round(lv, 3),
+                    "ramp_px": round(ramp_w, 2),
+                    "question": Q_SOFT,
+                }
+            )
+            continue
+        harden[i], level[i] = True, lv
+    # the whole image semi-transparent (nothing reaches opaque): when the components' peaks agree, that one level
+    # applies everywhere, including thin strokes whose own interior is mostly anti-aliasing. Never used when
+    # some artwork is opaque, so the anti-aliased edges of clean fine text are not thickened.
+    vis = a > 0.02
+    pk = peaks[~np.isnan(peaks) & ~soft]
+    if vis.any() and len(pk) >= 3 and float(np.percentile(a[vis], 99.9)) < cfg.harden_below:
+        g = float(np.median(pk))
+        if (np.abs(pk - g) <= cfg.global_level_spread / 2).sum() >= 0.6 * len(pk) and g >= cfg.harden_min_level:
+            rest = ~soft & (peak95 > 0.02)
+            rest[0] = False
+            harden |= rest
+            level[rest] = g
+    hm = harden[lab]
+    if not hm.any():
+        return a
+    cause[hm & (cause == 0)] = 4
+    return np.where(hm, np.clip(a / level[lab], 0.0, 1.0), a)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -293,98 +522,18 @@ def repair(rgba: np.ndarray, cfg: RepairConfig = DEFAULT) -> RepairResult:
         metrics["old_background"] = bgc
         if bgc is not None:
             b = np.asarray(bgc["rgb"], np.float32)
-            bgcol = _maxdist(c, b) <= cfg.bg_tol
-            core = (a >= cfg.core_alpha) & ~bgcol
-            # fragments: detached pieces without solid artwork, in B's colour
-            n, lab_any, st, _ = cv2.connectedComponentsWithStats((a > 0.02).astype(np.uint8), connectivity=8)
-            lab = lab_any.astype(np.int32)
-            has_core = np.bincount(lab[core], minlength=n) > 0
-            asum = np.bincount(lab.ravel(), weights=a.ravel(), minlength=n)
-            bgsum = np.bincount(lab.ravel(), weights=(a * bgcol).ravel(), minlength=n)
-            area = st[:, cv2.CC_STAT_AREA]
-            mean_a = asum / np.maximum(area, 1)
-            bgshare = bgsum / np.maximum(asum, 1e-6)
-            frag = np.zeros(n, bool)
-            for i in range(1, n):
-                if has_core[i] or bgshare[i] < 0.8:
-                    continue
-                if mean_a[i] < cfg.fragment_solid or area[i] <= cfg.fragment_tiny_px:
-                    frag[i] = True
-                else:
-                    decisions.append(
-                        {
-                            "id": f"D{len(decisions) + 1}",
-                            "kind": "solid_background_coloured_piece",
-                            "bbox_px": _bbox(lab == i),
-                            "area_px": int(area[i]),
-                            "kept": True,
-                            "question": "leftover background, or intended artwork in the background colour?",
-                        }
-                    )
-            fm = frag[lab]
-            a[fm] = 0.0
-            cause[fm] = 2
-            # halo and fringe: semi-transparent pixels near the transparent area
-            transparent = a <= 0.02
-            near = _dist_to(transparent) <= cfg.edge_reach_px
-            f, dist_f = _nearest_colour(c, core & (_dist_to(transparent) > 1.0))
-            cand = near & (a > 0.02) & (a < cfg.opaque) & ~core
-            sep = _maxdist(f, b)
-            m = _mix(c, f, np.broadcast_to(b, c.shape))
-            resid = _maxdist(c, b + m[..., None] * (f - b))
-            ok = cand & (dist_f <= cfg.colour_reach_px) & (sep >= cfg.min_sep) & (resid <= cfg.resid_frac * sep)
-            a_new = np.where(ok, a * m, a)
-            far_bg = cand & ~ok & bgcol & (dist_f > cfg.colour_reach_px)  # background haze far from artwork
-            a_new[far_bg] = 0.0
-            ch = (ok & (np.abs(a_new - a) > 0.02)) | far_bg
-            cause[ch & (cause == 0)] = 3
-            c = np.where(ok[..., None], f, c)
-            a = a_new
-            # fringe on solid edge pixels inside the artwork colour range is handled above only below opaque
+            a = _remove_fragments(c, a, b, cfg, cause, decisions)
+            for _ in range(2):  # the second pass sees the edge that was under the removed halo
+                c, a = _unmix(c, a, b, cfg, cause)
         else:
-            notes.append("no background left around the cut was found: fragments, halo and fringe were not changed")
-        # semi-transparent artwork: per component, interior level and edge ramp
-        trans = a <= 0.02
-        d0 = _dist_to(trans)
-        n, lab2, st, _ = cv2.connectedComponentsWithStats((a > 0.02).astype(np.uint8), connectivity=8)
-        lab = lab2.astype(np.int32)
-        harden = np.zeros(n, bool)
-        level = np.ones(n, np.float32)
-        for i in range(1, n):
-            if st[i, cv2.CC_STAT_AREA] < cfg.min_component_px:
-                continue
-            x, y, ww, hh = (int(v) for v in st[i, :4])
-            sl = (slice(y, y + hh), slice(x, x + ww))
-            comp = lab[sl] == i
-            ai, di = a[sl][comp], d0[sl][comp]
-            interior = di >= cfg.interior_px
-            if interior.sum() < 4:
-                continue
-            lv = float(np.percentile(ai[interior], 10))
-            peak = float(np.percentile(ai[interior], 90))
-            if peak >= cfg.harden_below or lv < cfg.harden_min_level:
-                continue
-            ramp = (ai > 0.05) & (ai < 0.8 * lv)
-            ramp_w = float(np.percentile(di[ramp], 90)) if ramp.any() else 0.0
-            if ramp_w > cfg.soft_ramp_px or (peak - lv) > 0.25:
-                decisions.append(
-                    {
-                        "id": f"D{len(decisions) + 1}",
-                        "kind": "soft_semi_transparent_content",
-                        "bbox_px": [x, y, ww, hh],
-                        "area_px": int(comp.sum()),
-                        "kept": True,
-                        "level": round(lv, 3),
-                        "ramp_px": round(ramp_w, 2),
-                        "question": Q_SOFT,
-                    }
-                )
-                continue
-            harden[i], level[i] = True, lv
-        hm = harden[lab]
-        if hm.any():
-            a = np.where(hm, np.clip(a / level[lab], 0.0, 1.0), a)
-            cause[hm & (cause == 0)] = 4
+            fb = _fragment_colour(c, a, cfg)
+            metrics["fragment_colour"] = fb
+            if fb is not None:
+                a = _remove_fragments(c, a, np.asarray(fb["rgb"], np.float32), cfg, cause, decisions)
+                notes.append("no background left around the cut; faint detached pieces of one colour were removed")
+            else:
+                notes.append("no background left around the cut was found: fragments, halo and fringe were not changed")
+        a = _harden(a, cfg, cause, decisions)
 
     out = np.dstack([np.clip(np.rint(c), 0, 255), np.clip(np.rint(a * 255.0), 0, 255)]).astype(np.uint8)
     out[out[..., 3] == 0, :3] = 0
@@ -396,7 +545,7 @@ def repair(rgba: np.ndarray, cfg: RepairConfig = DEFAULT) -> RepairResult:
     changes: list[dict] = []
     if diff.any():
         grown = cv2.dilate(diff.astype(np.uint8), np.ones((5, 5), np.uint8))
-        n, lab3, st, _ = cv2.connectedComponentsWithStats(grown, connectivity=8)
+        n, lab3, _st, _ = cv2.connectedComponentsWithStats(grown, connectivity=8)
         lab = lab3.astype(np.int32)
         for i in range(1, n):
             reg = (lab == i) & diff

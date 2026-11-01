@@ -188,3 +188,13 @@
 - **Not wired** into P2 or production.
 - **Doc:** `docs/research/fidelity_guard.md`.
 - **Dependencies:** T-402.
+
+### T-413 — J1: repair of badly cut transparent PNGs · [#39](https://github.com/Narek-Alexanyan/kana-print-ai/issues/39)
+- **Status:** EXPERIMENTAL, tuning done; held-out run awaits the founder. This is the first feature of the product direction approved in #37 (D3).
+- **Scope:**
+  - `kana_engine.repair`: fake checkerboard, old-background estimate, fragments, halo/fringe un-mixing, hardening of semi-transparent artwork; every change located, ambiguous cases listed as decisions;
+  - `kana-lab repair`;
+  - synthetic bad-PNG sets `png_tuning_v1` / `png_holdout_v1` (`kana-lab pngset`), locked before any run;
+  - targets A1–A8, pre-registered.
+- **Not wired** into P2 or production.
+- **Doc:** `docs/research/png_repair.md`.

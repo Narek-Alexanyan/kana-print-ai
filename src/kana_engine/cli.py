@@ -221,6 +221,66 @@ def _cmd_guard(a: argparse.Namespace) -> int:
     return 1 if res.blocked else 0
 
 
+def _cmd_repair(a: argparse.Namespace) -> int:
+    """J1 bad-PNG repair (T-413, EXPERIMENTAL): fix a badly cut transparent PNG and list every change."""
+    import numpy as np
+    import pyvips
+
+    from kana_engine import repair
+
+    im = pyvips.Image.new_from_file(a.input, access="sequential")
+    if im.bands == 3:
+        im = im.bandjoin(255)
+    if im.bands != 4 or im.format != "uchar":
+        raise ValueError(f"repair needs an 8-bit RGB or RGBA image, got {im.bands} bands, {im.format}")
+    rgba = np.ndarray(buffer=im.write_to_memory(), dtype=np.uint8, shape=(im.height, im.width, 4))
+    res = repair.repair(rgba)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "repair.json").write_text(json.dumps(res.summary(), ensure_ascii=False, indent=1), encoding="utf-8")
+    if res.rgba is not None:
+        pyvips.Image.new_from_array(np.ascontiguousarray(res.rgba)).copy(interpretation="srgb").pngsave(
+            str(out / "output.png")
+        )
+    kinds: dict[str, int] = {}
+    for ch in res.changes:
+        kinds[ch["kind"]] = kinds.get(ch["kind"], 0) + 1
+    print(f"{res.status}  changes={sum(kinds.values())} {kinds or ''}  decisions={len(res.decisions)}")
+    for note in res.notes:
+        print(f"  note: {note}")
+    print(f"repair.json: {out / 'repair.json'}" + (f"  output: {out / 'output.png'}" if res.rgba is not None else ""))
+    return 0 if res.status != repair.NOT_APPLICABLE else 1
+
+
+def _cmd_pngset(a: argparse.Namespace) -> int:
+    """Synthetic bad-PNG sets for J1 (T-413): list, generate, verify, eval (tuning sets only from here)."""
+    from kana_engine.lab.evalset import compare_repair
+    from kana_engine.lab.evalset import pngsets as P
+
+    root = Path(a.root)
+    if a.action == "list":
+        for sid, spec in P.SETS.items():
+            print(f"{sid:16} role={spec.role:8} items={len(P.PLAN)}")
+        return 0
+    if not a.set:
+        raise ValueError(f"{a.action} needs an explicit --set (see `kana-lab pngset list`)")
+    if a.action == "generate":
+        print(f"generated {P.generate(a.set, root)} (identical to the committed lock)")
+        return 0
+    if a.action == "verify":
+        problems = P.verify(a.set, root)
+        print(f"{a.set}: OK, identical to the committed lock" if not problems else "\n".join(problems))
+        return 0 if not problems else 1
+    res = compare_repair.run(a.set, root, purpose="tuning")
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    for k, v in res["checks"].items():
+        if k.startswith("A"):
+            print(f"  {k}: {'pass' if not v else 'FAIL ' + ', '.join(v)}")
+    print(f"all targets met: {res['checks']['all_pass']}")
+    return 0
+
+
 def _cmd_tiff(a: argparse.Namespace) -> int:
     from kana_engine.tiff.compare import compare
     from kana_engine.tiff.inspect import inspect
@@ -425,6 +485,18 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--why", help="override: why")
     g.add_argument("--accept", help="override: comma list of every blocking finding id accepted")
     g.set_defaults(fn=_cmd_guard)
+
+    rp = sub.add_parser("repair", help="J1 bad-PNG repair (T-413, EXPERIMENTAL): fragments, halo, partial alpha")
+    rp.add_argument("--in", dest="input", required=True, help="RGBA PNG (or an opaque image with a drawn checkerboard)")
+    rp.add_argument("--out", required=True, help="fresh folder for output.png and repair.json")
+    rp.set_defaults(fn=_cmd_repair)
+
+    ps = sub.add_parser("pngset", help="synthetic bad-PNG sets for J1 (T-413)")
+    ps.add_argument("action", choices=["list", "generate", "verify", "eval"])
+    ps.add_argument("--set", help="set id, always explicit (see `pngset list`); eval accepts tuning sets only")
+    ps.add_argument("--root", default="dataset/eval")
+    ps.add_argument("--json", help="eval: write the full result here")
+    ps.set_defaults(fn=_cmd_pngset)
 
     s = sub.add_parser("schema", help="print the results.json JSON Schema")
     s.add_argument("--out")
