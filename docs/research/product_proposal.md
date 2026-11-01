@@ -1,6 +1,8 @@
 # KANA Print AI: product proposal for an automated print-file designer
 
-**Status: PROPOSAL, 2026-11-01. Not approved.** Issue #37.
+**Status: DIRECTION APPROVED.** Proposed 2026-11-01; the founder approved decisions D1–D7 (§13) on 2026-11-01. Issue #37.
+- The approval covers direction and priorities. Each implementation item in §12 still gets its own issue and PR.
+- Estimates (E) remain estimates; approving the direction does not turn them into measured costs.
 - This document does not edit `SPEC.md`. Section 14 lists the SPEC changes it would need; those are proposed separately (CLAUDE.md rule 5).
 - Web app, accounts and payments stay gated by G3 and explicit approval (`docs/ROADMAP.md`). Sections 7–11 are design input for that later stage, not a plan to build them now.
 - Sources of numbers:
@@ -232,7 +234,7 @@ This is engine work only, with no web app, accounts or payments. Each item gets 
 4. **Provider adapter.** Cache, rate limit, spend cap and fallback. Mask-only output stays the rule.
 5. **Paired data.** Collect customer originals together with the designer's fixed files, with consent. These are the best ground truth for "as good as a designer".
 
-## 13. Decisions needed from the founder
+## 13. Decisions (all approved by the founder on 2026-11-01)
 
 | # | Decision |
 |---|---|
@@ -240,7 +242,7 @@ This is engine work only, with no web app, accounts or payments. Each item gets 
 | D2 | The user is the approver. They may choose a guard-flagged candidate, and the choice is recorded as an override (P3) |
 | D3 | J1 bad-PNG repair is the first feature |
 | D4 | Outputs: PNG first, plus SVG/PDF and the Maintop TIFF |
-| D5 | Crop rule: trim fully transparent borders before sizing (yes/no) |
+| D5 | Crop rule: trim fully transparent borders before sizing (approved: yes) |
 | D6 | Run the ensemble experiment (§12.2, about $0.50) |
 | D7 | Pricing direction: per-file credits; shop packs first, subscription later |
 
