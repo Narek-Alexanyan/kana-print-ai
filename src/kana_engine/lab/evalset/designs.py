@@ -63,6 +63,10 @@ class Design:
     print_width_mm: float
     jpeg_q: int | None = None
     notes: list[str] = field(default_factory=list)
+    # exact layers for the bad-PNG sets (T-413): premultiplied artwork colour and the background image.
+    # Not written to any file of the T-408 sets, so their locks are unaffected.
+    premult: np.ndarray | None = None  # HxWx3 float64
+    bg_image: np.ndarray | None = None  # HxWx3 float64
 
 
 def _dist(c: tuple[int, int, int] | None, bg: tuple[int, int, int] | None) -> int | None:
@@ -180,7 +184,17 @@ def _caption(st: r.Stack, el: Elements, rd: Rnd, v: Vocab, x: int, y: int, px: i
 def _finish(st: r.Stack, el: Elements, bg, **kw) -> Design:
     rgb = st.compose(bg)
     background = {"kind": "uniform", "rgb": list(bg)} if np.asarray(bg).ndim == 1 else {"kind": "textured"}
-    return Design(rgb=rgb, alpha=st.alpha8(), labels=el.labels, elements=el.items, background=background, **kw)
+    bg_image = np.broadcast_to(np.asarray(bg, np.float64), (st.h, st.w, 3)).copy()
+    return Design(
+        rgb=rgb,
+        alpha=st.alpha8(),
+        labels=el.labels,
+        elements=el.items,
+        background=background,
+        premult=st.p.copy(),
+        bg_image=bg_image,
+        **kw,
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------
