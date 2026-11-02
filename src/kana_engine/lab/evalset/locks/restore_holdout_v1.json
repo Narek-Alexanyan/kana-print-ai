@@ -1,0 +1,118 @@
+{
+ "lock_schema": 1,
+ "set_id": "restore_holdout_v1",
+ "kind": "damaged_flat_art",
+ "role": "holdout",
+ "generator_version": "1",
+ "font_sha256": "b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c",
+ "environment_at_freeze": {
+  "libvips": "8.18.7",
+  "numpy": "2.5.4",
+  "opencv-python-headless": "5.0.0.93",
+  "pyvips": "3.2.0",
+  "pyvips-binary": "8.18.7"
+ },
+ "content": {
+  "items": {
+   "rh1-01-flat_logo-x2-clean": {
+    "input": "77c4085e0da06d529ae050c03e49ffc3501d8156904561f89dfc344d306aa3c5",
+    "gt": "e027d1ada43081409012c8cc06e04600faeef81ba8b0797ec98b3f60881e1866",
+    "elements": "95df85285177cd94e98b08318247d5bbcfe326898422657bab2fb74b5528cdf8",
+    "masks": "4b28fb1656ec4181f358bdc790963b475c2293ea9c9ff6c9bd46fdcf40deaec5",
+    "meta_sha256": "18a16e9198bbb7b0c1c9ffeb66127b277eecdd5101509b6b12ef42a2863f1b37"
+   },
+   "rh1-02-flat_logo-x3-blur+wobble+dirt": {
+    "input": "cc1bf83d1594dbf1d8548850ec3f5a5a5702c1de76b27518b04f077347a3f292",
+    "gt": "6289a71d74f434b72e4cb1e4475baa2a9371aee7d3e6968548981c005192d780",
+    "elements": "a61ffc22572f552dff34db97dd4e3d502292821448e0673dcbfc9e7ca9a6de57",
+    "masks": "a656442ce0d9e6f65e2c578bbd65f24d88efb459b4e4f326a88ca1c569e3f793",
+    "meta_sha256": "090a136b0ea2da9f1a4d09544f1c4c20ea1a589c1e45e6d16030d74f764d4fd5"
+   },
+   "rh1-03-flat_logo-x2-blur+debris": {
+    "input": "4eac2caf530ba9385cbc107e8e8e831851416273c61a065aebb69a0282c81ceb",
+    "gt": "91d62e96b3565a14bbbda41a3e5fce75a7b38b297ab1233401915847c4d051c0",
+    "elements": "2c06db450046c23b405a43d29375c7bebad17986bf67b050998ee3d60c4397e8",
+    "masks": "36f7abfd3e4be0a50cd95ec86d8d3c831f9a28e590041a4ca40c27f6b880675a",
+    "meta_sha256": "de862defbe2f5e9bc1e91450922dbbcef6968f506caa8133413824bb2310a61f"
+   },
+   "rh1-04-fine_text-x2-blur+wobble": {
+    "input": "94d8ce62bd3cd40a1af014a3024cf6fb1bf3aca04d5d155211569e046b1a7385",
+    "gt": "971d5f31ee484730d97d7ba8d9421da4c3a7d980dee6cf3924deca42097d92a8",
+    "elements": "140bd4cee309c680d546a989d2b1b4e5153c9f6e32c2b6521918d2e1aa716663",
+    "masks": "32d64b32287b4e531912117637409f4095f521b6ca481ff7c1fa939edd20a1c5",
+    "meta_sha256": "f40a099b69c9c717cc201b568b7b32ddff7899fdda97ed5690adc73de49965e5"
+   },
+   "rh1-05-fine_text-x2-dirt+debris": {
+    "input": "1cdf99319d98e758876070ca3456a969cea38d8273eccc30397c177c47c55930",
+    "gt": "5f83cfb5426ce7f6ff5cd4aa04a9e3aa13c7544f27eacee196a3b9c287af3715",
+    "elements": "7d327642d4902d1e7a4104fa4c89214072008e73e3114fdeea8ed0fd565fbbbe",
+    "masks": "9bc6a6c54bc044e05750a912f9ce32566893206adbb0a5efee71beb148efb6d2",
+    "meta_sha256": "66fd60d2cf330d6b01f89e5e05973b1695153b9c0605668fc6d2473cf7b3aa27"
+   },
+   "rh1-06-enclosed_holes-x3-blur+wobble+dirt+debris": {
+    "input": "ae5a6be538f32da3a6e6e4b27ce81ffc1d71070b754a949afcc691c391e243f7",
+    "gt": "cdc15e805e4ebcca2de295398ab06738ff58567d851cdebb62e9140944dc5f90",
+    "elements": "3ab610c385ec8a1650ccfa897ba632e8f2e0cf3505ac3c67913db40333286065",
+    "masks": "55a5ae7b9517f9161c0f4b627483b1e41072e96c524b9476fdc24f048bd4e0db",
+    "meta_sha256": "2a5c71c5e7ca67baec878e3a73e43cb49f892c7e93fae75fb74bac0a96d25877"
+   },
+   "rh1-07-enclosed_holes-x2-smear": {
+    "input": "36781fd580a9bb86649390d706789694e9731a81a9c1f05874b12d618af1dbc7",
+    "gt": "9225859acae805c910df5e127c23babf94474a97a63608920f8b31515811d9ea",
+    "elements": "0ff8e57501568976457db88d5c253bb4217ff48f6ef1a2cb4a4f11e3e053805b",
+    "masks": "c1a3ead45e8319b87f5d76850244c24c77ee9c5acc350a2b254bd71a82817b82",
+    "meta_sha256": "8f5978a7b4a0f23ff5623520428dd4f5eb2ec7ea6d73dddc6d40a4d5a8c79957"
+   },
+   "rh1-08-strokes-x3-clean": {
+    "input": "020ace18ec4f6fe24e36601a1b9d4d69ba60f61af5816b675c38666b778f383c",
+    "gt": "eb45ae66db98d2f8db114bf8f93c650d4212d76f27e00a3174df2f317242e4c1",
+    "elements": "219ebe82ee09d2b650275e70cb5d93a681d395fa989880a7308d180eb3c09f3c",
+    "masks": "e9df021c935d8a64eb3a786561663714f5093ac4420b0a94860689297abf9f22",
+    "meta_sha256": "4e55a9a852c88ee23b25292cf40bba9c89c1553c5ecc7ca3bf160403fa804679"
+   },
+   "rh1-09-strokes-x3-blur+wobble+dirt": {
+    "input": "83d8a2a96071e88f82b7f7da48cf662045becb29b9b167cdabd16e954259f179",
+    "gt": "7c53c3d4e5551e72ee7bfbfd5f1569fcfa5afefa629fb183d5f717824ed18fec",
+    "elements": "b65fd15672967bdff2409c157be771c5d9cd63f9287ffc2010ac136e1c10f2ea",
+    "masks": "08f2ca4b50e6d362f4930ce9999b2784664f81602f46b2ae72fc4051b00c6efc",
+    "meta_sha256": "39f499c8a7ae1f7c5157ff94f5e3cbbd4ab48da6f6add763fba542ca14f1b570"
+   },
+   "rh1-10-strokes-x3-debris+smear": {
+    "input": "0f850dbdfc82ec8feb1c311281211266008f4405999c0c8a7acc0e4066af45ed",
+    "gt": "34bace8dd18844dff07259021edee6fcafd776a415197e67704e50990c564a5f",
+    "elements": "54ec8a989fae9afd8bde5e86e68122123f089e1758e0d5209f1ff0c9baeebb4b",
+    "masks": "fc9c85c08f63e6bf4ae307b82a109a9253ed3c94fb53afc55a120ee8c83e6bbf",
+    "meta_sha256": "a5f3508acd38bf2e63a6d2385a22d73fc17596dac8f9c815616f33cd43803f49"
+   },
+   "rh1-11-strokes-x2-blur+wobble+dirt+debris+smear": {
+    "input": "92acf029a639998aa479f1fd203b71d74cc2c954eea33015dcc5d8bd97c6a7ab",
+    "gt": "d9f6f504182e16e1eff3ec0a01f782afa068ddecc55bdfa11d25d964c55b03ff",
+    "elements": "787f5109d8d0fc8b9b4b2f46cad27df9f661ed2f76f2f17d21a39e920707f7ca",
+    "masks": "5b59a7d1309fb3d89cbb854ece6b120fdbde5e19c7acf2611309b09e1fee599d",
+    "meta_sha256": "4fe01350e3eb60e48b8833abd311ceea4b02eead600a0af2f14c2c87271044ae"
+   },
+   "rh1-12-white_strokes-x3-blur+wobble+dirt+debris+smear": {
+    "input": "a9cb98402d6e649ae0f21b1d3da7e0999a2c3fcdbad0b730d6f359a44adfa349",
+    "gt": "a4110a8270297ea17460ccc89c6a3bcf2c5d40eaf49eee631b82716cce433a24",
+    "elements": "d09e26463b359ad9ab0793b3691397a3ae9a401b71576f1ff312b537d260ecb9",
+    "masks": "974519a35b5261d9a768e1db2a587e989fe2b2092250d2cfe439685091910f9c",
+    "meta_sha256": "c83d2def150557ea4007c38313d32912d0655ff994c29efd9b508af8021a60c1"
+   },
+   "rh1-13-white_on_white-x2-blur+dirt": {
+    "input": "2e3fc0c049ff6b2536cd385419b364a8ddf64329ad5a3fda7aa21dcf3c377e47",
+    "gt": "8c768ee5a9b94067b06e4dfb85e96589bf1a26eff71f0c5922d80af487a138ad",
+    "elements": "92d9c11a784a8873600f41b88bc8a9dd7ef4aceaae034d5143524701dc36066e",
+    "masks": "351028240dccf01dac3eb6446dd653a61d0bc3c4a2208fc08a0df393d5d70b8f",
+    "meta_sha256": "650952efb3cb1df351f267a3e633a0ab31539f7ffd912f2d6969ff79855e3eb9"
+   },
+   "rh1-14-black_on_black-x2-blur+wobble+debris": {
+    "input": "9c6c07c94f267c53897bc2cb430dcbd44bb8236d669c35570a73c26d050fb99a",
+    "gt": "eaf8727d1a9ac171a152ad356d230bc7de6e4767a6fe6af597b0930d042e1365",
+    "elements": "9041da25c5ccc867e2c6c5b4c066cf52de12337e633560797a787718a4732a02",
+    "masks": "ad40e5d78f66fdedbb522fbfb4f8b244db971f217a09d3a03e0bebe303aa129a",
+    "meta_sha256": "aca095b852278a8a06d8cf3b66f0055569fcd2bcd1a02899d723ce8439ebe9b3"
+   }
+  }
+ },
+ "content_sha256": "73c9553911b1955b83911134b1f69859f74f40ff72fbe585d7c44c96a693659d"
+}

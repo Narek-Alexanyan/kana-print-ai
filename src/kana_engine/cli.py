@@ -323,6 +323,68 @@ def _cmd_extract(a: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_restore(a: argparse.Namespace) -> int:
+    """J3a flat-art restoration (T-414, EXPERIMENTAL): clean colours, rebuild edges, remove debris, enlarge."""
+    import numpy as np
+    import pyvips
+
+    from kana_engine import restore
+
+    im = pyvips.Image.new_from_file(a.input, access="sequential")
+    if im.bands == 3:
+        im = im.bandjoin(255)
+    if im.bands != 4 or im.format != "uchar":
+        raise ValueError(f"restore needs an 8-bit RGB or RGBA image, got {im.bands} bands, {im.format}")
+    rgba = np.ndarray(buffer=im.write_to_memory(), dtype=np.uint8, shape=(im.height, im.width, 4))
+    res = restore.restore(rgba, scale=a.scale)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "restore.json").write_text(json.dumps(res.summary(), ensure_ascii=False, indent=1), encoding="utf-8")
+    if res.rgba is not None:
+        pyvips.Image.new_from_array(np.ascontiguousarray(res.rgba)).copy(interpretation="srgb").pngsave(
+            str(out / "output.png")
+        )
+    kinds: dict[str, int] = {}
+    for ch in res.changes:
+        kinds[ch["kind"]] = kinds.get(ch["kind"], 0) + 1
+    print(f"{res.status}  palette={res.palette}  changes={kinds or '-'}")
+    for note in res.notes:
+        print(f"  note: {note}")
+    print(f"restore.json: {out / 'restore.json'}" + (f"  output: {out / 'output.png'}" if res.rgba is not None else ""))
+    return 0 if res.status != restore.NOT_APPLICABLE else 1
+
+
+def _cmd_restoreset(a: argparse.Namespace) -> int:
+    """Synthetic damaged flat-art sets for J3a (T-414): list, generate, verify, eval (tuning sets only)."""
+    from kana_engine.lab.evalset import compare_restore
+    from kana_engine.lab.evalset import restoresets as RS
+
+    root = Path(a.root)
+    if a.action == "list":
+        for sid, spec in RS.SETS.items():
+            print(f"{sid:20} role={spec.role:8} items={len(RS.PLAN)}")
+        return 0
+    if not a.set:
+        raise ValueError(f"{a.action} needs an explicit --set (see `kana-lab restoreset list`)")
+    if a.action == "generate":
+        print(f"generated {RS.generate(a.set, root)} (identical to the committed lock)")
+        return 0
+    if a.action == "verify":
+        problems = RS.verify(a.set, root)
+        print(f"{a.set}: OK, identical to the committed lock" if not problems else "\n".join(problems))
+        return 0 if not problems else 1
+    res = compare_restore.run(a.set, root, purpose="tuning")
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    for k, v in res["checks"].items():
+        if k.startswith("R"):
+            print(f"  {k}: {'pass' if not v else 'FAIL ' + ', '.join(v)}")
+    beyond = {r["item"]: r["lost_beyond_baseline"] for r in res["rows"] if r["lost_beyond_baseline"]}
+    print(f"lost beyond a plain enlargement: {beyond or 'none'}")
+    print(f"all targets met: {res['checks']['all_pass']}")
+    return 0
+
+
 def _cmd_tiff(a: argparse.Namespace) -> int:
     from kana_engine.tiff.compare import compare
     from kana_engine.tiff.inspect import inspect
@@ -550,6 +612,19 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--summary", help="JSON summary (default: next to --out)")
     x.add_argument("--source-kind", choices=["auto", "lossless", "lossy"], default="auto")
     x.set_defaults(fn=_cmd_extract)
+
+    rs = sub.add_parser("restore", help="J3a flat-art restoration (T-414, EXPERIMENTAL): colours, edges, debris")
+    rs.add_argument("--in", dest="input", required=True, help="RGBA PNG of flat artwork (e.g. after `kana-lab repair`)")
+    rs.add_argument("--out", required=True, help="fresh folder for output.png and restore.json")
+    rs.add_argument("--scale", type=int, default=2, help="enlargement factor (output = input x scale)")
+    rs.set_defaults(fn=_cmd_restore)
+
+    rss = sub.add_parser("restoreset", help="synthetic damaged flat-art sets for J3a (T-414)")
+    rss.add_argument("action", choices=["list", "generate", "verify", "eval"])
+    rss.add_argument("--set", help="set id, always explicit; eval accepts tuning sets only")
+    rss.add_argument("--root", default="dataset/eval")
+    rss.add_argument("--json", help="eval: write the full result here")
+    rss.set_defaults(fn=_cmd_restoreset)
 
     s = sub.add_parser("schema", help="print the results.json JSON Schema")
     s.add_argument("--out")
