@@ -212,3 +212,20 @@ def test_the_unapproved_suggestion_is_never_applied_outside_evaluation():
         if "apply_suggestions(" in p.read_text(encoding="utf-8") and p.name != "extract.py"
     )
     assert users == ["lab/evalset/compare_extract.py"], users
+
+
+@pytest.mark.parametrize("q", [None, 80])
+def test_enclosed_holes_cut_cleanly_when_the_user_chooses_transparent(q):
+    """Founder's real logo on black (2026-11-02): enclosed areas made transparent after extraction kept a
+    grey/brown rim. With the user's choice, R2 cuts them like the outline: no rim of the old background."""
+    h = w = 300
+    ring = np.clip(r.disc(h, w, 150, 150, 110) - r.disc(h, w, 150, 150, 70), 0, 1)
+    rgb = np.rint(np.full((h, w, 3), 0.0) * (1 - ring[..., None]) + np.array([255, 255, 255]) * ring[..., None])
+    rgb = rgb.astype(np.uint8) if q is None else jpeg(rgb.astype(np.uint8), q)
+    kept = extract.extract(rgb, lossless=q is None)
+    assert kept.decisions and kept.rgba[150, 150, 3] == 255  # never cut by default
+    cut = extract.extract(rgb, lossless=q is None, enclosed_transparent=True)
+    assert cut.status == extract.EXTRACTED and cut.rgba[150, 150, 3] == 0 and not cut.decisions
+    inner_edge = (r.disc(h, w, 150, 150, 72) - r.disc(h, w, 150, 150, 68)) > 0.5
+    vis = cut.rgba[inner_edge][cut.rgba[inner_edge][:, 3] > 64]
+    assert (vis[:, :3].min(axis=1) > 200).mean() > 0.95  # what remains at the hole's edge is white, not grey

@@ -1,0 +1,170 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+  KANA Print AI demo. The palette comes from the press room:
+  paper (film backing), surface (white film), ink (blue-black process ink),
+  magenta (process magenta, the one accent), cyan (process cyan, information only), rule (registration grey).
+*/
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-noto-sans);
+  --font-heading: var(--font-noto-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-magenta: var(--magenta);
+  --color-cyan: var(--cyan);
+  --color-rule: var(--rule);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  --paper: #f5f6f8;
+  --ink: #1d2233;
+  --magenta: #e5007e;
+  --cyan: #00a3e0;
+  --rule: #d9dde5;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: #ffffff;
+  --secondary: #eceef2;
+  --secondary-foreground: var(--ink);
+  --muted: #eceef2;
+  --muted-foreground: #5b6275;
+  --accent: #fde6f2;
+  --accent-foreground: #9c0056;
+  --destructive: #c4183c;
+  --border: var(--rule);
+  --input: #c9ced9;
+  --ring: var(--magenta);
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+  }
+  :focus-visible {
+    outline: 2px solid var(--magenta);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* condensed heavy headline: the press-label voice, from Noto Sans Armenian's width axis */
+  .display {
+    font-variation-settings: "wdth" 72;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    line-height: 1.02;
+  }
+  .label-condensed {
+    font-variation-settings: "wdth" 80;
+    font-weight: 650;
+  }
+
+  /* the universal sign of transparency */
+  .checker {
+    background-color: #ffffff;
+    background-image:
+      linear-gradient(45deg, #e3e6ec 25%, transparent 25%),
+      linear-gradient(-45deg, #e3e6ec 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #e3e6ec 75%),
+      linear-gradient(-45deg, transparent 75%, #e3e6ec 75%);
+    background-size: 18px 18px;
+    background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+  }
+
+  /* a sheet of DTF transfer film: glossy white with registration marks at the corners */
+  .film {
+    position: relative;
+    /* glossy, slightly see-through: the checkerboard (transparency) shows through the film */
+    background: linear-gradient(
+      125deg,
+      rgb(255 255 255 / 0.86) 0%,
+      rgb(255 255 255 / 0.55) 38%,
+      rgb(255 255 255 / 0.7) 62%,
+      rgb(255 255 255 / 0.9) 100%
+    );
+  }
+  .reg-mark {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    pointer-events: none;
+  }
+  .reg-mark::before,
+  .reg-mark::after {
+    content: "";
+    position: absolute;
+    background: var(--ink);
+  }
+  .reg-mark::before {
+    left: 50%;
+    top: 0;
+    width: 1px;
+    height: 100%;
+  }
+  .reg-mark::after {
+    top: 50%;
+    left: 0;
+    height: 1px;
+    width: 100%;
+  }
+  .reg-mark > span {
+    position: absolute;
+    inset: 5px;
+    border: 1px solid var(--ink);
+    border-radius: 9999px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

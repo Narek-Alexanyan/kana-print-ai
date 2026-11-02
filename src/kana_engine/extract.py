@@ -86,6 +86,7 @@ class ExtractConfig:
     ring_per_boundary_max: float = 8.0  # more removed as compression noise per boundary pixel: refuse (ambiguous)
     soft_frac: float = 0.5  # soft-edge pixel: colour distance below this share of the local maximum
     enclosed_min_area: int = 4  # enclosed background-coloured regions listed from this size
+    hole_min_half_width: float = 1.5  # a chosen hole is at least this thick (half-width, px)
     thin_wall_px: float = 2.5  # suggestion rule: enclosed region walled by artwork this thin (half-width)
     max_enclosed: int = 500  # more than this many listed decisions: refuse (too ambiguous)
 
@@ -137,8 +138,14 @@ def _channel_dist(rgb: np.ndarray, b: list[int]) -> np.ndarray:
     return d
 
 
-def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) -> ExtractResult:
-    """R2 on an opaque source (HxWx3 uint8, source grid). Returns EXTRACTED with RGBA, or REFUSED."""
+def extract(
+    rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT, enclosed_transparent: bool = False
+) -> ExtractResult:
+    """R2 on an opaque source (HxWx3 uint8, source grid). Returns EXTRACTED with RGBA, or REFUSED.
+
+    `enclosed_transparent` is the user's decision (never a default) that background-coloured regions enclosed by
+    artwork are holes: they join the exterior *before* edge un-mixing and JPEG ringing handling, so their edges
+    are cut as cleanly as the outer edge."""
     t0 = time.perf_counter()
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8:
         raise ValueError(f"extract: source must be HxWx3 uint8, got {rgb.shape} {rgb.dtype}")
@@ -166,6 +173,19 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
     _, lab = cv2.connectedComponents(cand_bg, connectivity=4)
     border = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
     ext = np.isin(lab, border[border != 0])  # label 0 = not background-coloured
+    if enclosed_transparent:
+        # only real holes: an enclosed background-coloured region at least 1.5 px thick. A 1-px line of that colour
+        # inside detailed artwork (the anti-aliased edge between white text and a dark pattern) is not a hole.
+        nh_, labh_any, sth, _ = cv2.connectedComponentsWithStats(cand_bg, connectivity=4)
+        labh = labh_any.astype(np.int32)
+        thick = np.zeros(nh_, np.float32)
+        np.maximum.at(thick, labh.ravel(), cv2.distanceTransform(cand_bg, cv2.DIST_L2, 3).ravel())
+        hole = (thick >= cfg.hole_min_half_width) & (sth[:, cv2.CC_STAT_AREA] >= cfg.enclosed_min_area)
+        hole[0] = False
+        cand_hole = hole[labh]
+        ext |= cand_hole
+    else:
+        cand_hole = np.zeros_like(ext)
 
     ring = 0
     if not lossless:  # JPEG ringing next to strong edges: faint relative to the edge, close to the exterior
@@ -174,6 +194,8 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
         cond = ext | (near & (d <= cfg.ring_max) & (d <= cfg.ring_frac * local))
         _, lab2 = cv2.connectedComponents(cond.astype(np.uint8), connectivity=4)
         b2 = np.unique(np.concatenate([lab2[0], lab2[-1], lab2[:, 0], lab2[:, -1]]))
+        if enclosed_transparent:  # holes chosen by the user grow their ringing too
+            b2 = np.union1d(b2, np.unique(lab2[cand_hole]))
         grown = np.isin(lab2, b2[b2 != 0])
         ring = int((grown & ~ext).sum())
         ext = grown

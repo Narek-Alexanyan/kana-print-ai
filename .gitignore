@@ -45,3 +45,9 @@ models/
 *.[eE][pP][sS]
 *.[aA][iI]
 !tests/fixtures/**
+
+# web app (T-415)
+node_modules/
+.next/
+apps/web/next-env.d.ts
+*.tsbuildinfo

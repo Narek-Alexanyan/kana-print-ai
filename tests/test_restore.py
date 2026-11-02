@@ -127,3 +127,36 @@ def test_restore_sets_plan_and_purpose(tmp_path):
     assert np.array_equal(one.rgba, two.rgba) and np.array_equal(one.masks, two.masks)
     assert one.gt.shape[0] == one.rgba.shape[0] * f
     assert D.CATEGORIES  # designs module stays importable alongside
+
+
+WHITE = (255, 255, 255)
+
+
+def put(img: np.ndarray, cov: np.ndarray, colour) -> np.ndarray:
+    """Straight-alpha 'over' of one flat layer onto img."""
+    a0 = img[..., 3].astype(np.float64) / 255
+    a1 = np.clip(cov, 0, 1)
+    out_a = a1 + a0 * (1 - a1)
+    pm = np.asarray(colour, np.float64) * a1[..., None] + img[..., :3] * (a0 * (1 - a1))[..., None]
+    c = np.where(out_a[..., None] > 0, pm / np.maximum(out_a, 1e-9)[..., None], 0)
+    res = np.dstack([np.rint(c), np.rint(out_a * 255)]).clip(0, 255).astype(np.uint8)
+    res[res[..., 3] == 0, :3] = 0
+    return res
+
+
+def test_small_distinct_colours_kept_and_edges_take_no_third_colour():
+    """Regression (founder's real logo on black, 2026-11-02): gold dots under 3% of the artwork turned brown,
+    and white strokes over transparency got a brown edge."""
+    gold, brown = (222, 176, 56), (130, 84, 60)
+    img = put(rgba(r.disc(H, W, 80, 65, 45), brown), r.disc(H, W, 80, 65, 32) - r.disc(H, W, 80, 65, 27), WHITE)
+    for cx, cy in ((40, 135), (60, 140), (100, 137)):
+        img = put(img, r.disc(H, W, cx, cy, 5), gold)
+    res = restore.restore(img, scale=2)
+    assert any(abs(p[0] - gold[0]) < 12 and abs(p[2] - gold[2]) < 12 for p in res.palette)
+    assert len(res.palette) == 3  # brown, white, gold: no blends of them as extra colours
+    dots = r.disc(2 * H, 2 * W, 80, 270, 6) >= 0.99
+    assert np.abs(res.rgba[..., :3][dots].astype(int) - gold).max() < 12
+    edge = (res.rgba[..., 3] > 0) & (res.rgba[..., 3] < 255)
+    cols = res.rgba[..., :3][edge].astype(int)
+    known = np.array([gold, brown, WHITE])
+    assert (np.abs(cols[:, None, :] - known[None]).max(axis=2).min(axis=1) < 12).mean() > 0.98

@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+
+# pnpm 12 runs no install scripts unless listed; these ship prebuilt binaries, so their scripts stay off
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  "@parcel/watcher": false
+  "@swc/core": false

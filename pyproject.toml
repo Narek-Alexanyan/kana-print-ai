@@ -23,7 +23,24 @@ dependencies = [
 sr = ["torch>=2.4", "spandrel>=0.4", "torchvision"]  # torchvision listed only to pin it to the CPU index
 # Local background removal (BiRefNet ONNX). onnxruntime is MIT; CPU wheels only, no torch needed.
 matte = ["onnxruntime>=1.22,<2"]
-dev = ["pytest>=8", "jsonschema>=4.22", "ruff>=0.15", "mypy>=1.18", "types-PyYAML"]
+dev = [
+    "pytest>=8",
+    "jsonschema>=4.22",
+    "ruff>=0.15",
+    "mypy>=1.18",
+    "types-PyYAML",
+    "httpx2>=0.1",
+]
+# Investor demo engine API (T-415, ADR-18). FastAPI MIT, uvicorn BSD-3, python-multipart Apache-2.0.
+api = [
+    "fastapi>=0.162",
+    "python-multipart>=0.0.33",
+    "uvicorn[standard]>=0.54",
+]
+# SVG output (T-415). VTracer is MIT. 1.0.0a3 is a pre-release, pinned because 0.6.x crashes on Python 3.14.
+vector = [
+    "vtracer==1.0.0a3",
+]
 
 [project.scripts]
 kana-lab = "kana_engine.cli:main"

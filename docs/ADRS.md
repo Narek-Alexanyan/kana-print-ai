@@ -283,6 +283,32 @@ Statuses:
   - T-412 integration and real-artwork evaluation.
   - Each is one PR with its own acceptance criteria and tests (proposal §11).
 
+### ADR-18 — Investor demo web app before G3 (T-415)
+- **Status:** approved by the founder on 2026-11-02 (issue #43).
+- **Context:**
+  - The founder's strategy is to build a working product with real UI/UX on free tools now, show it to investors, then add paid AI tools.
+  - CLAUDE.md rule 4 forbids a web app before gate G3 without explicit approval. The founder gave that approval for a demo within the limits below.
+- **Decision:**
+  - **Limits:**
+    - no accounts, no payments or subscriptions, no public deployment (local, or behind a private link);
+    - uploaded files and results are kept locally and deleted automatically;
+    - no paid API calls.
+  - **Engine:** `kana_engine.pipeline` orchestrates the existing free steps:
+    - J1 repair (T-413);
+    - R2 extraction checked by the guard (T-410, T-411);
+    - J3a restoration (T-414);
+    - VTracer SVG output;
+    - TIFF + W1. The choke stays an explicit per-job choice (1 or 2 px) and is never assumed.
+  - **API:** `kana_engine.api` (FastAPI) is served by `services/engine-api`. Nothing in the engine imports it.
+  - **Web:** `apps/web`, built with Next.js 16, React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Motion, next-intl (hy/en), TanStack Query, Zustand and Zod.
+    - The stack was checked against Context7 docs on 2026-11-02.
+    - Uploads use `/api/*` rewrites to the engine API, so the 10 MB Next.js proxy body limit does not apply.
+  - **Design:** inspired by photoroom.com (upload-first, clean, before/after), with KANA's own brand and no copied assets.
+- **Consequences:**
+  - The demo is not the SaaS. Accounts, payments, queues, storage and deployment remain Stage C (ROADMAP) after G3.
+  - Results stay EXPERIMENTAL, with every change shown to the user (product proposal P2/P3).
+  - VTracer 1.0.0a3 is a pinned pre-release because 0.6.x crashes on Python 3.14. Replace it when a stable 1.x exists.
+
 ## Required experiments (index)
 
 | ID | Experiment | Settles | Cost | Owner |

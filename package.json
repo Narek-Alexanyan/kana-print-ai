@@ -1,0 +1,19 @@
+{
+  "name": "kana-print-ai",
+  "private": true,
+  "description": "KANA Print AI: investor demo web app (apps/web) and the Python engine API (services/engine-api). See ADR-18.",
+  "scripts": {
+    "dev": "concurrently -k -n engine,web -c magenta,cyan \"./services/engine-api/run.sh --reload --reload-dir src\" \"pnpm --filter web dev\"",
+    "dev:web": "pnpm --filter web dev",
+    "dev:engine": "./services/engine-api/run.sh --reload --reload-dir src",
+    "build": "pnpm --filter web build",
+    "lint": "pnpm --filter web lint"
+  },
+  "devDependencies": {
+    "concurrently": "^10"
+  },
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24"
+  }
+}
