@@ -156,3 +156,22 @@ The demo's first real logo with intended paint splatter was r05 (GEEK DJ, local 
   - tuning set: nothing is lost beyond a plain enlargement in any item (`f1` had 15 marks in item 05);
   - R7 and R8 still pass. Debris lying beside a stroke but outside the outline is no longer removed.
 - **Held-out set:** still not run.
+
+## 10. `f3-provisional` (2026-11-02): founder's multi-colour logo on black
+
+The founder uploaded a JPEG logo, AZAT MARD (white, green, gold, brown, purple on black), and found the result poor.
+
+**What `f2` did wrong**
+- Gold berries and a purple flower (each under 3% of the artwork) were **recoloured brown**: small clusters were dropped from the palette.
+- White strokes over transparency got a **brown edge**: edge pixels mixing white with the old black were matched to the nearest palette colour by their own colour.
+
+**Changes in `f3`**
+- k-means k = 12.
+- A smaller cluster stays a palette colour when it is at least 0.2% of the artwork, at least ΔE 14 from every chosen colour, and **not a blend** of two chosen colours (an anti-aliased boundary is not a colour of its own).
+- Pixels below solid alpha take the **colour label of the nearest solid pixel**.
+- Enclosed gaps that a plain enlargement keeps open are reopened when smoothing closed them.
+
+**Effect**
+- The real logo keeps its colours and shows no edge rings.
+- A regression test covers both defects.
+- On the tuning set: R7 and R8 pass, and nothing is lost beyond a plain enlargement. Item 14 (black on black) is unchanged at 14 levels.

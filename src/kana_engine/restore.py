@@ -35,9 +35,11 @@ NOT_APPLICABLE = "NOT_APPLICABLE"
 
 @dataclass(frozen=True)
 class RestoreConfig:
-    version: str = "f2-provisional"
-    palette_k: int = 8
+    version: str = "f3-provisional"
+    palette_k: int = 12
     palette_min_share: float = 0.03
+    palette_distinct_de: float = 14.0  # a smaller cluster is still a palette colour when this far from all others
+    palette_distinct_share: float = 0.002  # ... and at least this share (gold berries, a purple flower)
     palette_merge_de: float = 14.0
     flat_de: float = 20.0  # solid pixels within this of a palette colour ...
     flat_cover: float = 0.85  # ... must be at least this share, else not flat art
@@ -133,7 +135,11 @@ def palette(c: np.ndarray, a: np.ndarray, cfg: RestoreConfig = DEFAULT) -> tuple
         near = [j for j, p in enumerate(pal) if float(np.linalg.norm(_lab(p[None])[0] - li)) < cfg.palette_merge_de]
         if near:
             pal_share[near[0]] += float(share[i])
-        elif share[i] >= cfg.palette_min_share:
+        elif share[i] >= cfg.palette_min_share or (
+            share[i] >= cfg.palette_distinct_share
+            and all(float(np.linalg.norm(_lab(p[None])[0] - li)) >= cfg.palette_distinct_de for p in pal)
+            and not _is_blend(cols[i], pal)
+        ):
             pal.append(cols[i])
             pal_share.append(float(share[i]))
     if not pal:
@@ -144,6 +150,19 @@ def palette(c: np.ndarray, a: np.ndarray, cfg: RestoreConfig = DEFAULT) -> tuple
     # flat art: most pixels sit near their cluster's most frequent colour; a gradient or a photo spreads evenly
     mode_share = near_mode / len(px)
     return pal_arr, min(float((d <= cfg.flat_de).mean()), mode_share)
+
+
+def _is_blend(c: np.ndarray, pal: list[np.ndarray], tol: float = 12.0) -> bool:
+    """A colour that is a mix of two palette colours (the anti-aliased boundary between them) is not a colour of
+    its own."""
+    for i in range(len(pal)):
+        for j in range(i + 1, len(pal)):
+            p, q = pal[i].astype(np.float64), pal[j].astype(np.float64)
+            d = q - p
+            t = float(np.clip(np.dot(c - p, d) / max(float(np.dot(d, d)), 1e-6), 0.0, 1.0))
+            if 0.05 < t < 0.95 and float(np.abs(c - (p + t * d)).max()) <= tol:
+                return True
+    return False
 
 
 def _half_widths(mask: np.ndarray) -> float:
@@ -238,6 +257,16 @@ def restore(rgba: np.ndarray, *, scale: int, cfg: RestoreConfig = DEFAULT) -> Re
     lab_img = _lab(c)
     dist = np.stack([np.sqrt(((lab_img - p) ** 2).sum(-1)) for p in plab], axis=0)
     label = np.argmin(dist, axis=0)
+    # edge pixels mix the artwork with what was behind it, so their own colour can match the wrong palette
+    # colour (a white stroke's edge over black reads as brown): they take the label of the nearest solid pixel
+    solid_px = a >= 0.9
+    if solid_px.any() and (~solid_px).any():
+        _, nearest = cv2.distanceTransformWithLabels(
+            (~solid_px).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL
+        )
+        lut = np.zeros(int(nearest.max()) + 1, np.int64)
+        lut[nearest[solid_px]] = label[solid_px]
+        label = np.where(solid_px, label, lut[nearest])
     half = min(_half_widths(a >= 0.5), _half_widths(a < 0.5))
     sigma = float(np.clip(cfg.sigma_share * half, cfg.sigma_min, cfg.sigma_px))
     size = (w * scale, h * scale)
@@ -270,6 +299,19 @@ def restore(rgba: np.ndarray, *, scale: int, cfg: RestoreConfig = DEFAULT) -> Re
         lm = lost[lab_plain]
         lm = cv2.dilate(lm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         alpha = np.where(lm, np.maximum(alpha, plain), alpha)
+    # the same for enclosed gaps: a narrow transparent gap that the plain enlargement keeps open (a thin ring
+    # between two strokes) but smoothing closed is reopened from the plain enlargement
+    ng, lab_gap, st_gap, _ = cv2.connectedComponentsWithStats((plain < 0.5).astype(np.uint8), connectivity=4)
+    lab_gap = lab_gap.astype(np.int32)
+    border = np.zeros(ng, bool)
+    border[np.unique(np.concatenate([lab_gap[0], lab_gap[-1], lab_gap[:, 0], lab_gap[:, -1]]))] = True
+    closed = np.bincount(lab_gap[alpha >= 0.5], minlength=ng) / np.maximum(st_gap[:, cv2.CC_STAT_AREA], 1)
+    reopen = (closed > 1.0 - cfg.rescue_cover) & ~border
+    reopen[0] = False
+    reopened = int(reopen.sum())
+    if reopened:
+        gm = cv2.dilate(reopen[lab_gap].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        alpha = np.where(gm, np.minimum(alpha, plain), alpha)
     alpha[g < 0.02] = 0.0
     alpha[g > 0.98] = 1.0
     # 4. debris: small detached pieces next to large artwork, unless text-like
@@ -348,6 +390,7 @@ def restore(rgba: np.ndarray, *, scale: int, cfg: RestoreConfig = DEFAULT) -> Re
         "sigma_px": round(sigma, 3),
         "debris_removed": removed,
         "thin_rescued": rescued,
+        "gaps_reopened": reopened,
         "seconds": round(time.perf_counter() - t0, 3),
     }
     return RestoreResult(
