@@ -40,7 +40,7 @@
   "editor": {
     "newImage": "New image",
     "queued": "Queued…",
-    "running": "Working on your image… AI enlargement of detailed images can take about a minute.",
+    "running": "Working on your image… AI enlargement of detailed images can take 2–3 minutes.",
     "failed": "This image couldn't be processed",
     "original": "Original",
     "result": "Result",
@@ -95,7 +95,8 @@
       "colours_flattened": "Flattened the colours",
       "edges_rebuilt": "Rebuilt the edges at print size",
       "stray_speck_removed": "Removed isolated specks",
-      "ai_upscaled": "Enlarged with AI (local, free)"
+      "ai_upscaled": "Enlarged with AI (local, free)",
+      "white_outline_added": "Added a white outline"
     },
     "warn": {
       "guard_blocked": "Background removal was stopped by the safety check because it could damage the artwork. The background was kept.",
@@ -103,6 +104,9 @@
       "not_flat": "This isn't flat-colour artwork (gradient or photo), so it was enlarged without restoration.",
       "small_source": "The original is small for this size ({px} px). Edges may print soft.",
       "svg_failed": "The SVG couldn't be made. The PNG and TIFF are ready."
-    }
+    },
+    "outline": "White outline",
+    "outlineHint": "A white edge around the whole artwork, so dark parts show on a dark garment.",
+    "outlineWidth": "Width"
   }
 }

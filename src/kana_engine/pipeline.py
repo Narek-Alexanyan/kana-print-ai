@@ -36,8 +36,9 @@ from kana_engine.core import imageops as io
 DPI = 300.0
 MAX_ENHANCE_SCALE = 4
 MODELS_DIR = Path(os.environ.get("KANA_MODELS_DIR", "models"))
-SR_ADAPTER = "realesrgan-x4plus-anime-6b"  # BSD-3, local CPU; crisp on illustrations and flat-ish art
-SR_MAX_SOURCE_PX = 1_500_000  # larger sources take minutes on CPU and rarely need it
+SR_ADAPTER = "realesrgan-x4plus"  # BSD-3, local CPU. The anime-6B model is 4x faster but invents shapes inside
+# small JPEG letters (founder review, 2026-11-02); fidelity first.
+SR_MAX_SOURCE_PX = 1_200_000  # about 2-3 min on a 6-core CPU at this size; larger sources rarely need 4x
 Enclosed = Literal["keep", "transparent"]
 
 
@@ -128,10 +129,35 @@ def _ai_upscale(rgba: np.ndarray) -> np.ndarray | None:
     if not w.is_file():
         return None
     rgb = io.bleed_rgb(np.ascontiguousarray(rgba[..., :3]), rgba[..., 3])  # no hidden black mixed into edges
-    up = realesrgan.upscale4x(np.ascontiguousarray(rgb), w, threads=os.cpu_count() or 4)
+    # physical cores: hyper-threads slow the CPU model down (measured 3x slower with 12 threads on 6 cores)
+    threads = max(1, (os.cpu_count() or 4) // 2)
+    up = realesrgan.upscale4x(np.ascontiguousarray(rgb), w, threads=threads)
     h, wd = up.shape[:2]
     alpha = cv2.resize(rgba[..., 3], (wd, h), interpolation=cv2.INTER_LANCZOS4)
     return np.dstack([up, alpha])
+
+
+def add_outline(rgba: np.ndarray, px: int) -> np.ndarray:
+    """A white outline under the artwork, `px` wide with an anti-aliased edge, so dark artwork stays visible on a
+    dark garment (what a designer adds by hand). Counters smaller than the outline fill with white. The canvas
+    grows by px + 1 on each side: the artwork keeps its size and the outline adds to it."""
+    import cv2
+
+    if px <= 0:
+        return rgba
+    m = px + 1  # the canvas grows so the outline is not cut at the trimmed edges
+    rgba = np.pad(rgba, ((m, m), (m, m), (0, 0)))
+    a = rgba[..., 3].astype(np.float32) / 255.0
+    pad = px + 2
+    solid = np.pad((a >= 0.5).astype(np.uint8), pad)
+    dist = cv2.distanceTransform(1 - solid, cv2.DIST_L2, 5)[pad:-pad, pad:-pad]
+    ring = np.clip(px + 0.5 - dist, 0.0, 1.0)
+    out_a = a + ring * (1.0 - a)
+    pm = rgba[..., :3].astype(np.float32) * a[..., None] + 255.0 * (ring * (1.0 - a))[..., None]
+    c = np.where(out_a[..., None] > 1e-6, pm / np.maximum(out_a, 1e-6)[..., None], 0.0)
+    out = np.dstack([np.clip(np.rint(c), 0, 255), np.clip(np.rint(out_a * 255), 0, 255)]).astype(np.uint8)
+    out[out[..., 3] == 0, :3] = 0
+    return out
 
 
 def run(
@@ -142,6 +168,7 @@ def run(
     enhance: bool = True,
     remove_background: bool = True,
     enclosed: Enclosed = "keep",
+    outline_mm: float = 0.0,
 ) -> PipelineResult:
     """image: HxWx3 or HxWx4 uint8 sRGB. width_mm: printed width of the (trimmed) artwork."""
     if image.ndim != 3 or image.shape[2] not in (3, 4) or image.dtype != np.uint8:
@@ -267,6 +294,13 @@ def run(
     if target_w > tw * MAX_ENHANCE_SCALE:
         warnings.append({"code": "small_source", "text": f"the source is small for {width_mm:.0f} mm", "px": tw})
 
+    # optional white outline for dark garments (the user's choice, never a default)
+    if outline_mm > 0:
+        px = max(1, round(outline_mm / 25.4 * DPI))
+        out = add_outline(out, px)
+        steps.append({"step": "white_outline", "status": "added", "mm": outline_mm, "px": px})
+        changes.append({"kind": "white_outline_added", "stage": "finish"})
+
     # 4. SVG for flat artwork
     svg = None
     if palette and vector.available():
@@ -278,8 +312,8 @@ def run(
     return PipelineResult(
         route=route,
         rgba=out,
-        width_mm=round(width_mm, 2),
-        height_mm=round(width_mm * out.shape[0] / out.shape[1], 2),
+        width_mm=round(out.shape[1] / DPI * 25.4, 2),  # includes an outline when one was added
+        height_mm=round(out.shape[0] / DPI * 25.4, 2),
         dpi=DPI,
         steps=steps,
         changes=changes,

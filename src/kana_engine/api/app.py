@@ -49,6 +49,7 @@ class Options(BaseModel):
     enhance: bool = True
     remove_background: bool = True
     enclosed: Literal["keep", "transparent"] = "keep"
+    outline_mm: float = Field(default=0.0, ge=0, le=5)
 
 
 def _jdir(job_id: str) -> Path:
@@ -107,6 +108,7 @@ def _run(job_id: str) -> None:
             enhance=opts.enhance,
             remove_background=opts.remove_background,
             enclosed=opts.enclosed,
+            outline_mm=opts.outline_mm,
         )
         before = arr if arr.shape[2] == 4 else np.dstack([arr, np.full(arr.shape[:2], 255, np.uint8)])
         trim = next((st["box_px"] for st in res.steps if st.get("step") == "trim"), None)

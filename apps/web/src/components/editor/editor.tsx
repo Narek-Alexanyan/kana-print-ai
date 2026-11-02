@@ -201,6 +201,36 @@ function Panel({ job }: { job: Job }) {
             onCheckedChange={(v) => setOpts({ ...opts, remove_background: v })}
           />
         </div>
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <Label htmlFor="outline">{t("outline")}</Label>
+              <p className="mt-1 text-xs text-muted-foreground">{t("outlineHint")}</p>
+            </div>
+            <Switch
+              id="outline"
+              checked={opts.outline_mm > 0}
+              onCheckedChange={(v) => setOpts({ ...opts, outline_mm: v ? 1 : 0 })}
+            />
+          </div>
+          {opts.outline_mm > 0 && (
+            <RadioGroup
+              value={String(opts.outline_mm)}
+              onValueChange={(v) => setOpts({ ...opts, outline_mm: Number(v) })}
+              className="flex gap-4"
+              aria-label={t("outlineWidth")}
+            >
+              {["0.5", "1", "2"].map((v) => (
+                <div key={v} className="flex items-center gap-2">
+                  <RadioGroupItem value={v} id={`outline-${v}`} />
+                  <Label htmlFor={`outline-${v}`} className="font-normal">
+                    {v} mm
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          )}
+        </div>
         {hasEnclosed && (
           <div className="space-y-2 rounded-lg bg-accent/60 p-3">
             <p className="text-sm font-medium text-ink">{t("enclosed")}</p>

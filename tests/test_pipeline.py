@@ -78,3 +78,21 @@ def test_detailed_artwork_is_enlarged_with_local_ai_when_installed():
     assert any(s["step"] == "ai_upscale" for s in res.steps)
     assert res.rgba.shape[1] == round(60 / 25.4 * 300)
     assert res.rgba[0, 0, 3] == 0 and res.rgba[res.rgba.shape[0] // 2, res.rgba.shape[1] // 2, 3] == 255
+
+
+def test_white_outline_for_dark_garments():
+    a = np.zeros((H, W, 4), np.uint8)
+    a[..., :3] = 10  # near-black artwork
+    a[..., 3] = np.rint(r.rect(H, W, 100, 100, 200, 200) * 255).astype(np.uint8)
+    plain = pipeline.run(a, width_mm=50, lossless=True, enhance=False)
+    out = pipeline.run(a, width_mm=50, lossless=True, enhance=False, outline_mm=1.0)
+    px = round(1.0 / 25.4 * 300)
+    assert "white_outline_added" in [c["kind"] for c in out.changes]
+    hh, ww = plain.rgba.shape[:2]
+    # the outline widens the artwork by about 2 px of outline each side, and the new rim is white and opaque
+    oy = out.rgba.shape[0] // 2
+    row = out.rgba[oy]
+    left = int(np.argmax(row[:, 3] > 128))
+    assert row[left + 1, :3].min() > 240 and row[left + px + 3, :3].max() < 40
+    assert out.rgba.shape[1] == ww + 2 * (px + 1)  # the artwork keeps its size; the outline adds to it
+    assert out.width_mm > plain.width_mm and hh > 0

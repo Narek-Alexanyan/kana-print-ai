@@ -7,6 +7,7 @@ export const Options = z.object({
   enhance: z.boolean(),
   remove_background: z.boolean(),
   enclosed: z.enum(["keep", "transparent"]),
+  outline_mm: z.number().min(0).max(5).default(0),
 });
 export type Options = z.infer<typeof Options>;
 
