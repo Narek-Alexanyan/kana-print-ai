@@ -24,7 +24,14 @@ FORBIDDEN = {
     "extract": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli", "guard"},
     # J3a flat-art restoration is a self-contained product step (T-414)
     "restore": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
+    "vector": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
+    # the demo pipeline orchestrates product steps; the lab, CLI and API stay outside it (T-415, ADR-18)
+    "pipeline": {"lab", "cli", "api"},
+    "api": {"lab", "cli"},
 }
+
+# only the API (and the CLI) may use the pipeline; nothing in the engine may import the API
+NOT_IMPORTED_BY_OTHERS = {"api": {"api"}, "pipeline": {"api", "cli", "pipeline"}}
 
 
 def _area(path: Path) -> str:
@@ -53,7 +60,8 @@ def test_import_boundaries():
     violations = []
     for path in PKG.rglob("*.py"):
         area = _area(path)
-        bad = _imported_areas(path) & FORBIDDEN.get(area, set())
+        forbidden = FORBIDDEN.get(area, set()) | {t for t, ok in NOT_IMPORTED_BY_OTHERS.items() if area not in ok}
+        bad = _imported_areas(path) & forbidden
         if bad:
             violations.append(f"{path.relative_to(PKG)} ({area}) imports {sorted(bad)}")
     assert not violations, "\n".join(violations)

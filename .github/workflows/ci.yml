@@ -28,7 +28,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv sync --locked --extra dev --extra api --extra vector --python 3.12
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
@@ -49,5 +49,5 @@ jobs:
           enable-cache: true
       # No `sr` extra and no weights in CI: the Real-ESRGAN test skips; reference-TIFF tests skip
       # (tests/golden covers Photoshop parity). No secrets are used anywhere in this workflow.
-      - run: uv sync --locked --extra dev --python ${{ matrix.python }}
+      - run: uv sync --locked --extra dev --extra api --extra vector --python ${{ matrix.python }}
       - run: uv run pytest -q
