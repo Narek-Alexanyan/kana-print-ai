@@ -57,3 +57,24 @@ def test_tiff_needs_choke_1_or_2():
 def test_width_limits():
     with pytest.raises(ValueError):
         pipeline.run(logo_on_white(), width_mm=1, lossless=True)
+
+
+def test_detailed_artwork_is_enlarged_with_local_ai_when_installed():
+    """Non-flat artwork that J3a refuses is enlarged with Real-ESRGAN on the colours only; the alpha comes from
+    extraction, enlarged on its own (ADR-17). Skipped where the CPU runtime or weights are not installed (CI)."""
+    from kana_engine.adapters import realesrgan
+    from kana_engine.adapters.registry import weights_path
+
+    if not realesrgan.sr_runtime_available() or not weights_path(pipeline.MODELS_DIR, pipeline.SR_ADAPTER).is_file():
+        pytest.skip("local SR runtime or weights not installed")
+    h = w = 96
+    yy, xx = np.mgrid[0:h, 0:w]
+    rgba = np.zeros((h, w, 4), np.uint8)
+    rgba[..., 0] = (xx * 255 // w).astype(np.uint8)  # a gradient: not flat artwork
+    rgba[..., 1] = (yy * 255 // h).astype(np.uint8)
+    rgba[..., 2] = 120
+    rgba[..., 3] = np.rint(r.disc(h, w, 48, 48, 40) * 255).astype(np.uint8)
+    res = pipeline.run(rgba, width_mm=60, lossless=True, enhance=True)
+    assert any(s["step"] == "ai_upscale" for s in res.steps)
+    assert res.rgba.shape[1] == round(60 / 25.4 * 300)
+    assert res.rgba[0, 0, 3] == 0 and res.rgba[res.rgba.shape[0] // 2, res.rgba.shape[1] // 2, 3] == 255

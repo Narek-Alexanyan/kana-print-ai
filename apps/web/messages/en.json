@@ -40,7 +40,7 @@
   "editor": {
     "newImage": "New image",
     "queued": "Queued…",
-    "running": "Working on your image…",
+    "running": "Working on your image… AI enlargement of detailed images can take about a minute.",
     "failed": "This image couldn't be processed",
     "original": "Original",
     "result": "Result",
@@ -94,7 +94,8 @@
       "pinholes_filled": "Filled tiny holes",
       "colours_flattened": "Flattened the colours",
       "edges_rebuilt": "Rebuilt the edges at print size",
-      "stray_speck_removed": "Removed isolated specks"
+      "stray_speck_removed": "Removed isolated specks",
+      "ai_upscaled": "Enlarged with AI (local, free)"
     },
     "warn": {
       "guard_blocked": "Background removal was stopped by the safety check because it could damage the artwork. The background was kept.",

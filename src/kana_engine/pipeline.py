@@ -21,6 +21,7 @@ UI can draw them on any preview.
 from __future__ import annotations
 
 import math
+import os
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
@@ -34,6 +35,9 @@ from kana_engine.core import imageops as io
 
 DPI = 300.0
 MAX_ENHANCE_SCALE = 4
+MODELS_DIR = Path(os.environ.get("KANA_MODELS_DIR", "models"))
+SR_ADAPTER = "realesrgan-x4plus-anime-6b"  # BSD-3, local CPU; crisp on illustrations and flat-ish art
+SR_MAX_SOURCE_PX = 1_500_000  # larger sources take minutes on CPU and rarely need it
 Enclosed = Literal["keep", "transparent"]
 
 
@@ -107,6 +111,27 @@ def _drop_stray_specks(rgba: np.ndarray) -> tuple[np.ndarray, list[list[int]]]:
         out[lab == i, 3] = 0
         boxes.append([x, y, w, h])
     return out, boxes
+
+
+def _ai_upscale(rgba: np.ndarray) -> np.ndarray | None:
+    """4x local AI super-resolution of the colours only (ADR-17): the alpha from extraction is enlarged on its own
+    and never re-estimated from the AI output. None when the runtime or weights are not installed."""
+    import cv2
+
+    from kana_engine.adapters import realesrgan
+    from kana_engine.adapters.registry import require_adapter, weights_path
+
+    if not realesrgan.sr_runtime_available():
+        return None
+    require_adapter(SR_ADAPTER)
+    w = weights_path(MODELS_DIR, SR_ADAPTER)
+    if not w.is_file():
+        return None
+    rgb = io.bleed_rgb(np.ascontiguousarray(rgba[..., :3]), rgba[..., 3])  # no hidden black mixed into edges
+    up = realesrgan.upscale4x(np.ascontiguousarray(rgb), w, threads=os.cpu_count() or 4)
+    h, wd = up.shape[:2]
+    alpha = cv2.resize(rgba[..., 3], (wd, h), interpolation=cv2.INTER_LANCZOS4)
+    return np.dstack([up, alpha])
 
 
 def run(
@@ -217,7 +242,23 @@ def run(
                     changes.append(dict(c, stage="J3a"))
             out = rs.rgba
         else:
-            warnings.append({"code": "not_flat", "text": "not flat artwork: enlarged without restoration"})
+            up = None
+            if target_w > tw * 1.4 and tw * th <= SR_MAX_SOURCE_PX:
+                t_sr = time.perf_counter()
+                up = _ai_upscale(rgba)
+                if up is not None:
+                    steps.append(
+                        {
+                            "step": "ai_upscale",
+                            "status": "done",
+                            "adapter": SR_ADAPTER,
+                            "seconds": round(time.perf_counter() - t_sr, 1),
+                        }
+                    )
+                    changes.append({"kind": "ai_upscaled", "stage": "enhance"})
+                    out = up
+            if up is None:
+                warnings.append({"code": "not_flat", "text": "not flat artwork: enlarged without restoration"})
     if out is None:
         out = rgba
     if out.shape[1] != target_w or out.shape[0] != target_h:

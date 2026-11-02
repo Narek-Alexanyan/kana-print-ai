@@ -31,7 +31,10 @@ Production-like web build: `pnpm build && pnpm --filter web start` (run the engi
    - a drawn checkerboard goes to J1;
    - a plain background goes to R2 extraction, checked by the guard;
    - otherwise the background is kept and the reason is shown.
-3. **Finishing:** stray specks are removed and the empty border is trimmed. J3a restores and enlarges flat artwork; anything else is resized with Lanczos to 300 DPI.
+3. **Finishing:** stray specks are removed and the empty border is trimmed.
+   - **Flat artwork:** J3a restores and enlarges it.
+   - **Detailed artwork** (illustrations, photos; J3a refuses): enlarged with **local Real-ESRGAN anime-6B** (BSD-3, free, CPU, about 30–60 s) when the source is under 1.5 MP and needs more than 1.4×. Only the colours go through the model; the alpha from extraction is enlarged on its own (ADR-17).
+   - **Otherwise:** Lanczos to 300 DPI.
 4. **Editor:**
    - before/after slider on a transparent background or on a shirt colour;
    - size and options, with Apply making a new variant from the same upload;
