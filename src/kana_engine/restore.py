@@ -35,7 +35,7 @@ NOT_APPLICABLE = "NOT_APPLICABLE"
 
 @dataclass(frozen=True)
 class RestoreConfig:
-    version: str = "f1-provisional"
+    version: str = "f2-provisional"
     palette_k: int = 8
     palette_min_share: float = 0.03
     palette_merge_de: float = 14.0
@@ -53,6 +53,7 @@ class RestoreConfig:
     debris_rel: float = 0.004  # pieces smaller than this share of all artwork ...
     debris_near: float = 3.0  # ... and within this many of their own size of large artwork
     debris_reach_px: float = 5.0  # ... and never further than this many source px from it
+    debris_in_gap: float = 0.5  # ... and at least this share of the piece inside a gap between strokes
     rescue_level: float = 0.15  # features a plain enlargement shows at this level ...
     rescue_cover: float = 0.6  # ... and the restoration covers less than this share of, are taken from it
     pinhole_px: float = 1.0  # enclosed holes at most this many source px across (squared area) are filled
@@ -286,12 +287,21 @@ def restore(rgba: np.ndarray, *, scale: int, cfg: RestoreConfig = DEFAULT) -> Re
         # neighbours that make a piece a letter: any component except the main shapes (>= 10% of the artwork)
         pool = {int(i) for i in range(1, n) if area[i] < 0.1 * total}
         text = _text_like(st, cent, lab_t, small, pool)
+        # debris lies in the gaps between strokes; small pieces outside the artwork's outline (paint splatter,
+        # sparkles, dots around a brush stroke) are part of the design and are kept
+        k = 2 * int(cfg.debris_reach_px * scale) + 1
+        big_m = big[lab_t].astype(np.uint8)
+        gap_zone = cv2.morphologyEx(big_m, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        gap_zone &= big_m == 0
         drop = np.zeros(n, bool)
         for i in small:
             if int(i) in text or dist_big is None:
                 continue
+            piece = lab_t == i
+            if float(gap_zone[piece].mean()) < cfg.debris_in_gap:
+                continue
             size_i = float(max(st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]))
-            if float(dist_big[lab_t == i].min()) <= min(cfg.debris_near * size_i, cfg.debris_reach_px * scale):
+            if float(dist_big[piece].min()) <= min(cfg.debris_near * size_i, cfg.debris_reach_px * scale):
                 drop[i] = True
                 changes.append(
                     {

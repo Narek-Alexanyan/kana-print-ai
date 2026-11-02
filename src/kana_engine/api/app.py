@@ -108,9 +108,12 @@ def _run(job_id: str) -> None:
             remove_background=opts.remove_background,
             enclosed=opts.enclosed,
         )
-        _preview(
-            arr if arr.shape[2] == 4 else np.dstack([arr, np.full(arr.shape[:2], 255, np.uint8)]), d / "before.png"
-        )
+        before = arr if arr.shape[2] == 4 else np.dstack([arr, np.full(arr.shape[:2], 255, np.uint8)])
+        trim = next((st["box_px"] for st in res.steps if st.get("step") == "trim"), None)
+        if trim:  # the original cut to the same box as the result, so the before/after halves line up
+            x, y, w, h = trim
+            before = before[y : y + h, x : x + w]
+        _preview(before, d / "before.png")
         _preview(res.rgba, d / "after.png")
         (d / "result.png").write_bytes(pipeline.png_bytes(res.rgba))
         np.save(d / "result.npy", res.rgba)  # for TIFF on demand

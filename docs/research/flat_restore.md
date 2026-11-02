@@ -145,3 +145,14 @@ Files: `runs/j1-real/final_compare.png` (git-ignored).
 1. **Founder:** review the real result, and approve or revise targets R1–R8 (and the added baseline view) before the held-out run.
 2. **One held-out run** on `restore_holdout_v1` with frozen `f1-provisional`, with approval.
 3. **If the result is not good enough** for generator-smeared areas: vectorisation or AI redraw (Mode B), as the founder decides. These are paid options.
+
+## 9. `f2-provisional` (2026-11-02, T-415)
+
+The demo's first real logo with intended paint splatter was r05 (GEEK DJ, local only). `f1` removed 101 of its splatter dots as "debris".
+- **Change:** a piece is now removed only when at least half of it lies **in a gap between strokes**: inside the morphological closing of the large artwork, outside the artwork itself. Small pieces outside the outline (splatter, sparkles, dots around a brush stroke) are design and are kept.
+- **Effect:**
+  - r05: 101 → 12 pieces removed;
+  - the founder's ChatGPT ornament: 34 → 25, so the debris in its gaps is still cleaned;
+  - tuning set: nothing is lost beyond a plain enlargement in any item (`f1` had 15 marks in item 05);
+  - R7 and R8 still pass. Debris lying beside a stroke but outside the outline is no longer removed.
+- **Held-out set:** still not run.

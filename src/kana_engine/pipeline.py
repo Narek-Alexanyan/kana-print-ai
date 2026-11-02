@@ -47,7 +47,7 @@ class PipelineResult:
     steps: list[dict] = field(default_factory=list)
     changes: list[dict] = field(default_factory=list)  # each with "box": [x, y, w, h] in 0-1 of the artwork
     decisions: list[dict] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[dict] = field(default_factory=list)  # {"code", "text"}; codes are stable for the UI
     palette: list[list[int]] = field(default_factory=list)
     svg: str | None = None
     seconds: float = 0.0
@@ -75,6 +75,38 @@ def _norm_box(box: list[int], offset: tuple[int, int], size: tuple[int, int], sc
 
 def _resize(rgba: np.ndarray, w: int, h: int) -> np.ndarray:
     return io.rgba_numpy(io.resize_exact(io.from_numpy(np.ascontiguousarray(rgba)), w, h))
+
+
+def _drop_stray_specks(rgba: np.ndarray) -> tuple[np.ndarray, list[list[int]]]:
+    """Tiny pieces far from all other artwork (left over by background removal) would stretch the trim box and
+    print as dots. A piece is removed when it is under 0.05% of the artwork and more than max(24 px, 4% of the
+    image size) from any other piece. Letter dots and marks sit next to their letters and are kept."""
+    import cv2
+
+    solid = (rgba[..., 3] > 0).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    if n <= 2:
+        return rgba, []
+    area = st[:, cv2.CC_STAT_AREA]
+    total = int(area[1:].sum())
+    reach = max(24.0, 0.04 * max(rgba.shape[:2]))
+    out, boxes = rgba, []
+    for i in range(1, n):
+        if area[i] >= max(4, 0.0005 * total):
+            continue
+        others = (lab != i) & (lab > 0)
+        x, y, w, h = (int(v) for v in st[i, :4])
+        r = int(reach)
+        y0, y1, x0, x1 = max(0, y - r), min(lab.shape[0], y + h + r), max(0, x - r), min(lab.shape[1], x + w + r)
+        if others[y0:y1, x0:x1].any():
+            dist = cv2.distanceTransform((~others[y0:y1, x0:x1]).astype(np.uint8), cv2.DIST_L2, 5)
+            if float(dist[(lab[y0:y1, x0:x1] == i)].min()) <= reach:
+                continue
+        if out is rgba:
+            out = rgba.copy()
+        out[lab == i, 3] = 0
+        boxes.append([x, y, w, h])
+    return out, boxes
 
 
 def _apply_enclosed(res: extract.ExtractResult, rgb: np.ndarray) -> tuple[np.ndarray, int]:
@@ -112,7 +144,7 @@ def run(
     steps: list[dict] = []
     changes: list[dict] = []
     decisions: list[dict] = []
-    warnings: list[str] = []
+    warnings: list[dict] = []
     has_alpha = image.shape[2] == 4 and int(image[..., 3].min()) < 255
     rgba = image if image.shape[2] == 4 else np.dstack([image, np.full(image.shape[:2], 255, np.uint8)])
     rgb = np.ascontiguousarray(rgba[..., :3])
@@ -135,7 +167,9 @@ def run(
                 g = guard.check(rgb, ext.rgba[..., 3], width_mm, lossless=lossless)
                 steps.append({"step": "guard", "status": g.status, "reasons": g.reasons})
                 if g.status == guard.BLOCKED:
-                    warnings.append("background removal was blocked by the fidelity guard: background kept")
+                    warnings.append(
+                        {"code": "guard_blocked", "text": "background removal blocked by the fidelity guard"}
+                    )
                 else:
                     extracted = ext.rgba
                     if ext.decisions and enclosed == "transparent":
@@ -154,11 +188,14 @@ def run(
                             }
                         )
             else:
-                warnings.append("the background is not a plain colour: it was kept (AI background removal comes later)")
+                warnings.append({"code": "bg_complex", "text": "the background is not a plain colour: it was kept"})
     else:
         steps.append({"step": "background", "status": "kept_by_choice"})
 
-    # 2. trim fully transparent borders
+    # 2. stray specks far from the artwork, then trim fully transparent borders
+    rgba, specks = _drop_stray_specks(rgba)
+    for b in specks:
+        src_changes.append({"kind": "stray_speck_removed", "stage": "trim", "bbox_px": b})
     alpha = rgba[..., 3]
     ys, xs = np.nonzero(alpha > 0)
     if len(ys) == 0:
@@ -192,14 +229,14 @@ def run(
                     changes.append(dict(c, stage="J3a"))
             out = rs.rgba
         else:
-            warnings.append("not flat artwork (gradients or photo): enlarged without restoration")
+            warnings.append({"code": "not_flat", "text": "not flat artwork: enlarged without restoration"})
     if out is None:
         out = rgba
     if out.shape[1] != target_w or out.shape[0] != target_h:
         out = _resize(out, target_w, target_h)
         steps.append({"step": "resize", "status": "lanczos", "to_px": [target_w, target_h]})
     if target_w > tw * MAX_ENHANCE_SCALE:
-        warnings.append(f"the source is small for {width_mm:.0f} mm ({tw} px wide): edges may look soft when printed")
+        warnings.append({"code": "small_source", "text": f"the source is small for {width_mm:.0f} mm", "px": tw})
 
     # 4. SVG for flat artwork
     svg = None
@@ -208,7 +245,7 @@ def run(
             svg = vector.to_svg(out, palette, width_mm)
             steps.append({"step": "svg", "status": "traced", "colours": len(palette)})
         except Exception as e:  # tracing failure must not lose the raster result
-            warnings.append(f"SVG tracing failed: {type(e).__name__}")
+            warnings.append({"code": "svg_failed", "text": f"SVG tracing failed: {type(e).__name__}"})
     return PipelineResult(
         route=route,
         rgba=out,
