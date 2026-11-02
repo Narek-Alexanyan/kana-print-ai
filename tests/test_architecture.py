@@ -20,6 +20,8 @@ FORBIDDEN = {
     "guard": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
     # J1 bad-PNG repair is a self-contained product step (T-413)
     "repair": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli"},
+    # deterministic extraction (R2) is a method: no other method, no guard (it is judged from outside), no lab
+    "extract": {"adapters", "matte", "prepress", "qa", "tiff", "lab", "cli", "guard"},
 }
 
 
@@ -62,7 +64,7 @@ def test_engine_imports_without_lab_or_torch():
 
     code = (
         "import sys, kana_engine.tiff.make, kana_engine.prepress, kana_engine.qa, kana_engine.matte; "
-        "import kana_engine.guard, kana_engine.repair; "
+        "import kana_engine.guard, kana_engine.repair, kana_engine.extract; "
         "bad = [m for m in sys.modules if m.startswith('kana_engine.lab') or m == 'torch']; "
         "assert not bad, bad"
     )

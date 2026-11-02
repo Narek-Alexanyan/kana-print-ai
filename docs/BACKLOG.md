@@ -180,13 +180,26 @@
 - **Not touched:** the production processing pipeline.
 
 ### T-411 — Independent fidelity guard and blocking (hybrid, ADR-17) · [#27](https://github.com/Narek-Alexanyan/kana-print-ai/issues/27)
-- **Status:** in review. T-409, T-410 and T-412 are not started.
+- **Status:** done (PR #28, merged 2026-10-30). Residual risks: #29.
 - **Scope:**
   - `kana_engine.guard`: colour-proven artwork loss, rules G1 to G6 (provisional), blocking contract (no `output.png` when BLOCKED; recorded override);
   - `kana-lab guard`;
   - calibration on the tuning set only (`evalset calibrate-guard`).
 - **Not wired** into P2 or production.
 - **Doc:** `docs/research/fidelity_guard.md`.
+
+### T-410 — Deterministic exterior background extraction, R2 (hybrid, ADR-17) · [#30](https://github.com/Narek-Alexanyan/kana-print-ai/issues/30)
+- **Status:** EXPERIMENTAL standalone component (merge approved 2026-10-30); acceptance targets not all met: #32. Grouped enclosed-region decisions: #33. T-409 and T-412 are not started.
+- **Scope:**
+  - `kana_engine.extract`: border-connected background removal on the source grid;
+  - enclosed regions kept and listed, with an unapproved thin-wall suggestion;
+  - edge un-mixing with bit-identical opaque RGB;
+  - JPEG ringing and speck handling;
+  - refusal codes;
+  - `kana-lab extract` and `evalset compare-extract` (tuning only);
+  - `research/t410_round1_compare.py` (diagnostic).
+- **Not wired** into P2.
+- **Doc:** `docs/research/deterministic_extraction.md`.
 - **Dependencies:** T-402.
 
 ### T-413 — J1: repair of badly cut transparent PNGs · [#39](https://github.com/Narek-Alexanyan/kana-print-ai/issues/39)
