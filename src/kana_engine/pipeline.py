@@ -109,23 +109,6 @@ def _drop_stray_specks(rgba: np.ndarray) -> tuple[np.ndarray, list[list[int]]]:
     return out, boxes
 
 
-def _apply_enclosed(res: extract.ExtractResult, rgb: np.ndarray) -> tuple[np.ndarray, int]:
-    """Make R2's listed enclosed background-coloured regions transparent (the user's decision)."""
-    assert res.rgba is not None
-    out = res.rgba.copy()
-    bg = np.asarray(res.background["rgb"], np.int16)
-    near_bg = np.abs(rgb.astype(np.int16) - bg).max(axis=2) <= res.metrics["tolerance"]
-    n = 0
-    for d in res.decisions:
-        x, y, w, h = d["bbox_px"]
-        m = np.zeros(near_bg.shape, bool)
-        m[y : y + h, x : x + w] = True
-        m &= near_bg
-        out[m, 3] = 0
-        n += 1
-    return out, n
-
-
 def run(
     image: np.ndarray,
     *,
@@ -173,8 +156,13 @@ def run(
                 else:
                     extracted = ext.rgba
                     if ext.decisions and enclosed == "transparent":
-                        extracted, n = _apply_enclosed(ext, rgb)
-                        steps.append({"step": "enclosed_regions", "status": "made_transparent", "count": n})
+                        # the user's decision: holes are cut by R2 itself, with the same clean edges as the outline
+                        holes = extract.extract(rgb, lossless=lossless, enclosed_transparent=True)
+                        if holes.rgba is not None:
+                            extracted = holes.rgba
+                            steps.append(
+                                {"step": "enclosed_regions", "status": "made_transparent", "count": len(ext.decisions)}
+                            )
                     rgba = extracted
                     route = "R2_extract"
                     for d in ext.decisions:

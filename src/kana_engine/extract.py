@@ -137,8 +137,14 @@ def _channel_dist(rgb: np.ndarray, b: list[int]) -> np.ndarray:
     return d
 
 
-def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) -> ExtractResult:
-    """R2 on an opaque source (HxWx3 uint8, source grid). Returns EXTRACTED with RGBA, or REFUSED."""
+def extract(
+    rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT, enclosed_transparent: bool = False
+) -> ExtractResult:
+    """R2 on an opaque source (HxWx3 uint8, source grid). Returns EXTRACTED with RGBA, or REFUSED.
+
+    `enclosed_transparent` is the user's decision (never a default) that background-coloured regions enclosed by
+    artwork are holes: they join the exterior *before* edge un-mixing and JPEG ringing handling, so their edges
+    are cut as cleanly as the outer edge."""
     t0 = time.perf_counter()
     if rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8:
         raise ValueError(f"extract: source must be HxWx3 uint8, got {rgb.shape} {rgb.dtype}")
@@ -166,6 +172,8 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
     _, lab = cv2.connectedComponents(cand_bg, connectivity=4)
     border = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
     ext = np.isin(lab, border[border != 0])  # label 0 = not background-coloured
+    if enclosed_transparent:
+        ext |= cand_bg.astype(bool)
 
     ring = 0
     if not lossless:  # JPEG ringing next to strong edges: faint relative to the edge, close to the exterior
@@ -174,6 +182,8 @@ def extract(rgb: np.ndarray, *, lossless: bool, cfg: ExtractConfig = DEFAULT) ->
         cond = ext | (near & (d <= cfg.ring_max) & (d <= cfg.ring_frac * local))
         _, lab2 = cv2.connectedComponents(cond.astype(np.uint8), connectivity=4)
         b2 = np.unique(np.concatenate([lab2[0], lab2[-1], lab2[:, 0], lab2[:, -1]]))
+        if enclosed_transparent:  # holes chosen by the user grow their ringing too
+            b2 = np.union1d(b2, np.unique(lab2[cand_bg.astype(bool)]))
         grown = np.isin(lab2, b2[b2 != 0])
         ring = int((grown & ~ext).sum())
         ext = grown
